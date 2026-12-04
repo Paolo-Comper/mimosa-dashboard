@@ -88,7 +88,7 @@ main { max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column;
 
 /* ===== Header ===== */
 /* Logo MIMOSA grande al centro, sottotitolo e toggle tema; sotto i loghi
-   dei partner, centrati e più piccoli (come nel mockup). */
+   dei partner, centrati e più piccoli (come nel design). */
 header {
   max-width: 1400px; margin: 0 auto 8px;
   display: flex; flex-direction: column; align-items: center;

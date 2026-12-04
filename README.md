@@ -23,8 +23,6 @@
 
 <img src="res/screenshot.png" alt="Screenshot della dashboard MIMOSA" width="100%">
 
-> Video demo: [res/demo.mp4](res/demo.mp4) — panoramica della dashboard in azione con dati in tempo reale.
-
 ---
 
 ## 1. Cosa serve (requisiti)
@@ -54,9 +52,11 @@ Dalla pagina [**Releases**](https://github.com/Paolo-Comper/mimosa-dashboard/rel
 | ------------------------------------- | -------------------------- |
 | Windows (Intel/AMD, 64 bit)           | `mimosa-windows-amd64.exe` |
 | Linux (Intel/AMD, 64 bit)             | `mimosa-linux-amd64`       |
+
 ### Passo 2 — Avvialo
 
 **Windows**
+
 1. Rinomina il file scaricato in `mimosa.exe` (facoltativo ma comodo).
 2. Doppio click.
 3. Se appare l'avviso di Windows SmartScreen: **Ulteriori informazioni** → **Esegui comunque**.
