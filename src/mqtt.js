@@ -16,6 +16,7 @@ function connectMQTT() {
     disconnectMQTT();
     return;
   }
+  if (sensoreDaScegliere()) return;
 
   var broker = (brokerInput ? brokerInput.value : DEFAULT_BROKER || '').trim();
   var topic = getSubscribeTopic();
@@ -36,6 +37,19 @@ function connectMQTT() {
       connectBtn.textContent = 'Connetti';
       mostraStato('disconnected', 'Errore: ' + err.message, err.message);
     });
+}
+
+// Connessione consentita solo con un sensore scelto esplicitamente.
+function sensoreDaScegliere() {
+  if (sensoreScelto()) return false;
+  if (sensoreCombo) sensoreCombo.classList.add('errore');
+  if (sensoreInput) {
+    sensoreInput.setAttribute('aria-invalid', 'true');
+    sensoreInput.focus();
+    apriSensoreMenu();
+  }
+  mostraStato('disconnected', 'Seleziona un sensore', 'Scegli un sensore prima di connetterti');
+  return true;
 }
 
 function disconnectMQTT() {
@@ -81,10 +95,10 @@ function inizializzaStatoMQTT() {
     if (stato && stato.connected) {
       assicuraOpzione(osservatorioSelect, stato.osservatorio);
       if (stato.osservatorio) osservatorioSelect.value = stato.osservatorio;
-      assicuraOpzione(sensoreSelect, stato.sensore);
-      if (stato.sensore) sensoreSelect.value = stato.sensore;
+      if (typeof sincronizzaOsservatorioUI === 'function') sincronizzaOsservatorioUI();
+      impostaSensoreDaServer(stato.sensore);
       currentOsservatorio = osservatorioSelect.value;
-      currentSensore = sensoreSelect.value;
+      currentSensore = sensoreScelto() || ALL;
       if (stato.broker) brokerInput.value = stato.broker;
     }
     applicaStatoMQTT(stato || {});
@@ -170,7 +184,7 @@ function sincronizzaDalServer() {
 
 function appartieneAllaSelezione(d) {
   return d.osservatorio === currentOsservatorio &&
-    (currentSensore === ALL || d.sensore === currentSensore);
+    (currentSensore === ALL || !currentSensore || d.sensore === currentSensore);
 }
 
 // Aggiunge un campione ricevuto in tempo reale (senza riscriverlo: lo salva
@@ -180,6 +194,7 @@ function aggiungiCampioneUI(sample) {
   if (sample.id && sample.id <= ultimoIdCampione) return; // già caricato dallo storico
   var d = recordDaSample(sample);
   if (!d || d.timestamp == null) return;
+  notaSensoreArchivio(sample.osservatorio, sample.sensore);
 
   allData.push(d);
   if (allData.length > MAX_MEMORIA) {
@@ -197,7 +212,17 @@ function onSelectionChange() {
   var topic = getSubscribeTopic();
   currentTopic.textContent = topic;
   currentOsservatorio = osservatorioSelect.value;
-  currentSensore = sensoreSelect.value;
+  currentSensore = sensoreScelto() || ALL;
+
+  // Senza un sensore scelto non si resta connessi.
+  if (mqttConnesso && !sensoreScelto()) {
+    disconnectMQTT();
+    mostraStato('disconnected', 'Seleziona un sensore', 'La connessione richiede un sensore');
+    ricaricaSelezione().catch(function (err) {
+      console.warn('MIMOSA: ricarica selezione non riuscita', err);
+    });
+    return;
+  }
 
   if (mqttConnesso) {
     apiRichiesta('/api/mqtt/connect', 'POST', { broker: brokerInput.value.trim(), topic: topic })

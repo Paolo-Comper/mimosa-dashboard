@@ -218,6 +218,34 @@ func (s *Store) ultimiCampioni(osservatorio, sensore string, limite int) ([]Camp
 	return out, nil
 }
 
+// sensori restituisce i sensori distinti presenti nell'archivio, filtrati
+// opzionalmente per osservatorio. Serve all'autocompletamento della dashboard.
+func (s *Store) sensori(osservatorio string) ([]string, error) {
+	q := `SELECT DISTINCT sensore FROM campioni`
+	var args []any
+	if osservatorio != "" && osservatorio != "*" {
+		q += ` WHERE osservatorio = ?`
+		args = append(args, osservatorio)
+	}
+	q += ` ORDER BY sensore COLLATE NOCASE ASC`
+
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []string{}
+	for rows.Next() {
+		var sensore string
+		if err := rows.Scan(&sensore); err != nil {
+			return nil, err
+		}
+		out = append(out, sensore)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) statistiche(osservatorio, sensore string) (Statistiche, error) {
 	where, args := whereCampioni(osservatorio, sensore)
 	var st Statistiche

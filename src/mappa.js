@@ -96,16 +96,27 @@ function mostraPopupMappa(e) {
   const fonte = p.source === 'network' ? 'rete (IP)'
     : (p.source === 'gps' ? 'GPS a bordo' : etichettaSorgenteGPS(p.gps_hw_pos));
   const accuratezza = p.accuracy != null ? ' \u00b1 ' + fmtDistanza(p.accuracy) : '';
+
+  // Anche i valori del payload arrivano dal broker: vanno neutralizzati.
+  const val = v => sfuggiHTML(v == null || v === '' ? '\u2014' : v);
+  const lat = Number(p.lat), lon = Number(p.lon);
+  const coord = isFinite(lat) && isFinite(lon) ? lat.toFixed(5) + ', ' + lon.toFixed(5) : '\u2014';
+  const alt = p.alt != null && isFinite(Number(p.alt)) ? Number(p.alt).toFixed(1) + ' m' : '\u2014';
+  const sats = p.sats != null && isFinite(Number(p.sats)) ? String(Number(p.sats)) : '\u2014';
+
   new maplibregl.Popup()
     .setLngLat(e.lngLat)
     .setHTML(`
-      <div style="font-family: sans-serif; font-size: 13px; line-height: 1.5;">
-        <strong style="color:#2f7fd6;">${p.ora}</strong><br>
-        📍 ${Number(p.lat).toFixed(5)}, ${Number(p.lon).toFixed(5)}<br>
-        🛰️ ${fonte}${accuratezza}<br>
-        🏔️ ${p.alt != null ? Number(p.alt).toFixed(1) + ' m' : '—'} &nbsp;🛰️ ${p.sats ?? '—'} sat<br>
-        🌫️ PM₁: ${p.pm1 ?? '—'} · PM₂.₅: ${p.pm25 ?? '—'} · PM₁₀: ${p.pm10 ?? '—'}<br>
-        🌡️ ${p.temp ?? '—'}°C · 💧 ${p.hum ?? '—'}% · 🔽 ${p.press ?? '—'} hPa
+      <div class="map-popup">
+        <strong class="map-popup-time">${val(p.ora)}</strong>
+        <div class="map-popup-grid">
+          <span class="k">Posizione</span><span class="v">${coord}</span>
+          <span class="k">Sorgente</span><span class="v">${val(fonte)}${accuratezza}</span>
+          <span class="k">Altitudine</span><span class="v">${alt}</span>
+          <span class="k">Satelliti</span><span class="v">${sats}</span>
+          <span class="k">Particolato</span><span class="v">PM1 ${val(p.pm1)} · PM2.5 ${val(p.pm25)} · PM10 ${val(p.pm10)}</span>
+          <span class="k">Meteo</span><span class="v">${val(p.temp)} °C · ${val(p.hum)} % · ${val(p.press)} hPa</span>
+        </div>
       </div>
     `)
     .addTo(window.mimosaMap);
@@ -134,7 +145,7 @@ function aggiornaMappa(dati) {
     return;
   }
 
-  // GPS_HW_POS: 1 = GPS hardware (giallo), 0 = rete (verde),
+  // GPS_HW_POS: 1 = posizione da rete (giallo), 0 = GPS a bordo (verde),
   // null/assente = nessun pallino.
   const hwPos = pos.legacy ? 0 : pos.hwPos;
   if (!pos.legacy && hwPos !== 1 && hwPos !== 0) {

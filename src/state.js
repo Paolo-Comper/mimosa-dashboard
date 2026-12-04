@@ -40,7 +40,9 @@ let versioneServer = '';
 // ---- DOM refs ----
 const $ = id => document.getElementById(id);
 const osservatorioSelect = $('osservatorioSelect');
-const sensoreSelect      = $('sensoreSelect');
+const sensoreInput       = $('sensoreInput');
+const sensoreCombo       = $('sensoreCombo');
+const sensoreList        = $('sensoreList');
 const brokerInput        = $('brokerInput');
 const connectBtn         = $('connectBtn');
 const connStatus         = $('connectionStatus');
@@ -48,6 +50,15 @@ const dataCount          = $('dataCount');
 const lastUpdate         = $('lastUpdate');
 const currentTopic       = $('currentTopic');
 const tableBody          = $('tableBody');
+
+// Testo sicuro per innerHTML. I campi che arrivano dal broker MQTT (nomi di
+// osservatorio/sensore, payload) non sono fidati: vanno sempre neutralizzati
+// prima di finire nel markup della tabella o dei popup della mappa.
+function sfuggiHTML(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
 
 // ---- Formatters ----
 function fmt(o, d) { return o == null ? '\u2014' : Number(o).toFixed(d || 1); }
@@ -79,8 +90,17 @@ function etichettaSorgenteGPS(hwPos) {
 }
 
 // ---- Topic helpers ----
+// Sensore scelto nella casella di ricerca (stringa vuota = nessuna scelta).
+function sensoreScelto() {
+  return sensoreInput && sensoreInput.value ? sensoreInput.value.trim() : '';
+}
+
+// Topic MQTT della selezione corrente. Senza un sensore specifico si usa il
+// wildcard "+" (il formato del topic resta sempre {osservatorio}/{sensore}/data).
 function getSubscribeTopic() {
-  return osservatorioSelect.value + '/' + sensoreSelect.value + '/data';
+  var sensore = sensoreScelto();
+  if (!sensore) sensore = (currentSensore && currentSensore !== ALL) ? currentSensore : ALL;
+  return osservatorioSelect.value + '/' + sensore + '/data';
 }
 
 // Aggiunge un'opzione al select se non è già presente (utile quando il server
@@ -100,7 +120,7 @@ function assicuraOpzione(select, nome) {
 function datiFiltrati() {
   return allData.filter(function(d) {
     return d.osservatorio === currentOsservatorio &&
-      (currentSensore === ALL || d.sensore === currentSensore);
+      (currentSensore === ALL || !currentSensore || d.sensore === currentSensore);
   });
 }
 

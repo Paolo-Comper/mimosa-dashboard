@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -121,6 +122,7 @@ type API struct {
 func registraAPI(mux *http.ServeMux, api *API) {
 	mux.HandleFunc("GET /api/status", api.handleStatus)
 	mux.HandleFunc("GET /api/stats", api.handleStats)
+	mux.HandleFunc("GET /api/sensori", api.handleSensori)
 	mux.HandleFunc("GET /api/samples", api.handleSamples)
 	mux.HandleFunc("GET /api/export", api.handleExport)
 	mux.HandleFunc("GET /api/stream", api.hub.ServeHTTP)
@@ -142,6 +144,12 @@ func erroreJSON(w http.ResponseWriter, codice int, err error) {
 }
 
 func leggiBodyJSON(w http.ResponseWriter, r *http.Request, maxByte int64, dst any) error {
+	// Richiede application/json: impedisce le richieste CSRF "semplici" che
+	// usano text/plain o form-urlencoded per raggiungere le API locali.
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		return fmt.Errorf("Content-Type richiesto: application/json")
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxByte)
 	return json.NewDecoder(r.Body).Decode(dst)
 }
@@ -170,6 +178,17 @@ func (a *API) handleStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scriviJSON(w, http.StatusOK, stats)
+}
+
+// handleSensori elenca i sensori già presenti nell'archivio: la dashboard li
+// usa come suggerimenti per l'autocompletamento del campo Sensore.
+func (a *API) handleSensori(w http.ResponseWriter, r *http.Request) {
+	sensori, err := a.store.sensori(r.URL.Query().Get("osservatorio"))
+	if err != nil {
+		erroreJSON(w, http.StatusInternalServerError, err)
+		return
+	}
+	scriviJSON(w, http.StatusOK, sensori)
 }
 
 type campioneJSON struct {

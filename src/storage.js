@@ -174,6 +174,43 @@ function saveSensori(list) { saveList(STORAGE_SENSORS_KEY, list); }
 function loadOsservatori() { return loadList(STORAGE_OSSERVATORI_KEY); }
 function saveOsservatori(list) { saveList(STORAGE_OSSERVATORI_KEY, list); }
 
+// Sensori presenti nell'archivio del server per l'osservatorio corrente.
+// Vengono richiesti all'API e usati come suggerimenti nell'autocompletamento.
+var sensoriArchivio = [];
+
+function caricaSensoriArchivio() {
+  var oss = osservatorioSelect && osservatorioSelect.value ? osservatorioSelect.value : '';
+  return apiGet('/api/sensori?osservatorio=' + encodeURIComponent(oss))
+    .then(function (lista) {
+      sensoriArchivio = Array.isArray(lista) ? lista : [];
+      return sensoriArchivio;
+    })
+    .catch(function (err) {
+      console.warn('MIMOSA: elenco sensori non disponibile', err);
+      sensoriArchivio = [];
+      return sensoriArchivio;
+    });
+}
+
+// Aggiunge al volo un sensore appena visto arrivare dall'osservatorio corrente,
+// così compare subito tra i suggerimenti senza aspettare un nuovo fetch.
+function notaSensoreArchivio(osservatorio, sensore) {
+  if (!sensore || osservatorio !== osservatorioSelect.value) return;
+  if (sensoriArchivio.indexOf(sensore) === -1) {
+    sensoriArchivio.push(sensore);
+    sensoriArchivio.sort(function (a, b) { return a.localeCompare(b); });
+  }
+}
+
+// Elenco dei sensori proposti: archivio + sensori salvati + default.
+function sensoriSuggeriti() {
+  var tutti = {};
+  DEFAULT_SENSORS.forEach(function (d) { tutti[d] = true; });
+  sensoriArchivio.forEach(function (d) { if (d) tutti[d] = true; });
+  loadSensori().forEach(function (d) { if (d) tutti[d] = true; });
+  return Object.keys(tutti).sort(function (a, b) { return a.localeCompare(b); });
+}
+
 function riempiSelect(select, etichettaTutti, nomi) {
   select.innerHTML = '';
   if (etichettaTutti) {
@@ -190,18 +227,12 @@ function riempiSelect(select, etichettaTutti, nomi) {
   });
 }
 
-function populateSensoreSelect() {
-  var tutti = {};
-  DEFAULT_SENSORS.forEach(function(d) { tutti[d] = true; });
-  loadSensori().forEach(function(d) { tutti[d] = true; });
-  riempiSelect(sensoreSelect, 'Tutti i sensori', Object.keys(tutti).sort());
-}
-
 function populateOsservatorioSelect() {
   var tutti = {};
   DEFAULT_OSSERVATORI.forEach(function(d) { tutti[d] = true; });
   loadOsservatori().forEach(function(d) { tutti[d] = true; });
   riempiSelect(osservatorioSelect, null, Object.keys(tutti).sort());
+  if (typeof sincronizzaOsservatorioUI === 'function') sincronizzaOsservatorioUI();
 }
 
 function aggiungiVoce(select, load, save, nome) {
@@ -220,10 +251,17 @@ function aggiungiVoce(select, load, save, nome) {
   opt.textContent = nome;
   select.appendChild(opt);
   select.value = nome;
+  if (typeof sincronizzaOsservatorioUI === 'function') sincronizzaOsservatorioUI();
 }
 
 function addSensore(nome) {
-  aggiungiVoce(sensoreSelect, loadSensori, saveSensori, nome);
+  nome = (nome || '').trim();
+  if (!nome) return;
+  var salvati = loadSensori();
+  if (salvati.indexOf(nome) === -1) {
+    salvati.push(nome);
+    saveSensori(salvati);
+  }
 }
 
 function addOsservatorio(nome) {

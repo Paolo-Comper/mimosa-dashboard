@@ -18,10 +18,10 @@
   })();
 </script>
 <!-- Librerie locali incluse nel binario: nessuna dipendenza da CDN -->
-<script src="src/vendor/chart.umd.min.js?v=6"></script>
-<link rel="stylesheet" href="src/vendor/maplibre-gl.css?v=6">
-<script src="src/vendor/maplibre-gl.js?v=6"></script>
-<link rel="stylesheet" href="styles.css?v=6">
+<script src="src/vendor/chart.umd.min.js?v=9"></script>
+<link rel="stylesheet" href="src/vendor/maplibre-gl.css?v=9">
+<script src="src/vendor/maplibre-gl.js?v=9"></script>
+<link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
 
@@ -29,7 +29,11 @@
   <div class="brand">
     <img class="brand-logo" src="res/LogoMimosa.png" alt="MIMOSA — Stazione di misura">
     <p class="subtitle">Misuriamo Insieme l'atMOSferA</p>
-    <button id="themeToggle" class="theme-toggle" type="button">🌙 Notte</button>
+    <button id="themeToggle" class="theme-toggle" type="button">
+      <svg class="icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+      <svg class="icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      <span id="themeToggleLabel">Notte</span>
+    </button>
   </div>
   <div class="partners">
     <img src="res/LogoMarconi.png" alt="ITT Marconi Rovereto">
@@ -43,19 +47,34 @@
   <section class="panel connection-panel">
     <div class="panel-row">
       <div class="control-group">
-        <label for="osservatorioSelect">Osservatorio:</label>
+        <label for="osservatorioButton">Osservatorio:</label>
         <div class="select-row">
-          <select id="osservatorioSelect"></select>
+          <div class="select-wrap" id="osservatorioWrap">
+            <button type="button" class="select-trigger" id="osservatorioButton"
+                    aria-haspopup="listbox" aria-expanded="false" aria-controls="osservatorioMenu">
+              <span id="osservatorioLabel">mimosa</span>
+              <svg class="icon select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <ul class="select-menu" id="osservatorioMenu" role="listbox" aria-label="Osservatori disponibili" hidden></ul>
+            <select id="osservatorioSelect" class="sr-only" tabindex="-1" aria-hidden="true"></select>
+          </div>
           <button id="addOsservatorioBtn" class="btn btn-small" title="Aggiungi un nuovo osservatorio">+</button>
         </div>
       </div>
       <div class="control-group">
-        <label for="sensoreSelect">Sensore:</label>
-        <div class="select-row">
-          <select id="sensoreSelect">
-            <option value="+">Tutti i sensori</option>
-          </select>
-          <button id="addSensoreBtn" class="btn btn-small" title="Aggiungi un nuovo sensore">+</button>
+        <label for="sensoreInput">Sensore:</label>
+        <div class="combo" id="sensoreCombo">
+          <div class="combo-input-wrap">
+            <input type="text" id="sensoreInput" class="combo-input"
+                   role="combobox" aria-autocomplete="list" aria-expanded="false"
+                   aria-controls="sensoreList" autocomplete="off" spellcheck="false"
+                   placeholder="Seleziona un sensore…">
+            <button type="button" class="combo-clear" id="sensoreClear" title="Cancella" aria-label="Cancella">×</button>
+            <button type="button" class="combo-arrow" id="sensoreArrow" tabindex="-1" aria-label="Mostra i sensori disponibili">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+          </div>
+          <div class="combo-list" id="sensoreList" role="listbox" aria-label="Sensori disponibili"></div>
         </div>
       </div>
       <div class="control-group">
@@ -127,7 +146,8 @@
 
   <!-- Limit warning -->
   <div id="limitWarning" class="limit-warning" style="display:none;">
-    ⚠️ Nei grafici e nella mappa sono mostrati solo gli ultimi <strong>50</strong> campioni.
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+    Nei grafici e nella mappa sono mostrati solo gli ultimi <strong>50</strong> campioni.
     Lo storico salvato contiene <strong id="totalSamples">0</strong> campioni:
     <a href="#" onclick="toggleExportMenu(true);return false;">esporta i dati</a> per averli tutti.
   </div>
@@ -169,16 +189,29 @@
       <h3>Dati Ricevuti</h3>
       <div class="export-buttons">
         <div class="export-dropdown">
-          <button id="exportBtn" class="btn btn-success" aria-haspopup="true" aria-expanded="false">📥 Esporta ▾</button>
+          <button id="exportBtn" class="btn btn-success" aria-haspopup="true" aria-expanded="false">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+            Esporta
+            <svg class="icon icon-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
           <div id="exportMenu" class="export-menu" hidden>
             <span class="export-menu-title">Formati</span>
             <label class="export-option"><input type="checkbox" id="fmtCSV" checked> CSV</label>
             <label class="export-option"><input type="checkbox" id="fmtJSON" checked> JSON</label>
-            <button id="exportConfirm" class="btn btn-primary export-confirm">⬇️ Scarica selezionati</button>
+            <button id="exportConfirm" class="btn btn-primary export-confirm">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+              Scarica selezionati
+            </button>
           </div>
         </div>
-        <button id="clearExported" class="btn btn-warning">🧹 Cancella esportati</button>
-        <button id="clearData" class="btn btn-danger">🗑️ Cancella Dati</button>
+        <button id="clearExported" class="btn btn-warning">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.4-9.4a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+          Cancella esportati
+        </button>
+        <button id="clearData" class="btn btn-danger">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+          Cancella Dati
+        </button>
       </div>
     </div>
     <div class="table-wrapper">
@@ -209,15 +242,17 @@
   </section>
 </main>
 
-<script src="src/state.js?v=6"></script>
-<script src="src/storage.js?v=6"></script>
-<script src="src/charts.js?v=6"></script>
-<script src="src/mqtt.js?v=6"></script>
-<script src="src/export.js?v=6"></script>
-<script src="src/dashboard.js?v=6"></script>
-<script src="src/main.js?v=6"></script>
-<script src="src/mappa.js?v=6"></script>
-<script src="src/theme.js?v=6"></script>
+<script src="src/state.js?v=9"></script>
+<script src="src/storage.js?v=9"></script>
+<script src="src/charts.js?v=9"></script>
+<script src="src/mqtt.js?v=9"></script>
+<script src="src/export.js?v=9"></script>
+<script src="src/dashboard.js?v=9"></script>
+<script src="src/sensore.js?v=9"></script>
+<script src="src/osservatorio.js?v=9"></script>
+<script src="src/main.js?v=9"></script>
+<script src="src/mappa.js?v=9"></script>
+<script src="src/theme.js?v=9"></script>
 </body>
 </html>
 

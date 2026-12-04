@@ -74,7 +74,9 @@ l'URL stampato nel terminale e aprilo a mano: **non aprire il file `index.html`*
 (la pagina ha bisogno delle API del server e da `file://` non funziona).
 
 1. **Osservatorio**: lascia `mimosa` (o premi **+** per aggiungerne uno).
-2. **Sensore**: scegli il tuo sensore, oppure `Tutti i sensori`.
+2. **Sensore**: scrivi per cercare tra i sensori già presenti nell'archivio,
+   oppure digita un nome nuovo per aggiungerlo. Il campo propone i sensori
+   disponibili mentre scrivi.
 3. **Broker MQTT**: host del broker (TCP, porta `1883`) oppure un URL esplicito
    `tcp://host:porta`, `ssl://host:8883`, `ws://host:porta/percorso`,
    `wss://host:porta/percorso`. È il **server MIMOSA** a collegarsi al broker,
@@ -98,13 +100,13 @@ I dati già ricevuti restano nel database.
 
 - **Valori correnti**: PM1, PM2.5, PM10, temperatura, umidità, pressione, GPS.
 - **Grafici**: particolato, temperatura, umidità, pressione.
-- **Mappa**: ultima posizione GPS (presa da `virtual_gps`): 🟡 giallo = posizione da indirizzo di rete, 🟢 verde = posizione da GPS a bordo. Si aggiorna solo quando cambiano le coordinate.
+- **Mappa**: ultima posizione GPS (presa da `virtual_gps`): pallino giallo = posizione da indirizzo di rete, pallino verde = posizione da GPS a bordo. Si aggiorna solo quando cambiano le coordinate.
 - **Tabella**: storico dei dati, filtrabile per osservatorio e sensore.
 - **Archivio**: numero di campioni e spazio occupato dal database SQLite.
-- **🌙 Notte / ☀️ Giorno**: cambia tema. Il tema **predefinito è quello chiaro** e la scelta viene ricordata.
-- **📥 Esporta**: scarica **tutto lo storico** della selezione in CSV e/o JSON.
-- **🧹 Cancella esportati**: elimina dal database solo i dati già esportati.
-- **🗑️ Cancella Dati**: svuota tutto lo storico.
+- **Notte / Giorno**: cambia tema. Il tema **predefinito è quello chiaro** e la scelta viene ricordata.
+- **Esporta**: scarica **tutto lo storico** della selezione in CSV e/o JSON.
+- **Cancella esportati**: elimina dal database solo i dati già esportati.
+- **Cancella Dati**: svuota tutto lo storico.
 
 I campioni sono salvati in un **database SQLite** dal server (`mimosa.db`):
 restano anche chiudendo il browser, ricaricando la pagina o cambiando PC (basta
@@ -237,8 +239,8 @@ Sulla mappa viene proiettata la posizione di `virtual_gps`, con questo colore:
 
 | `GPS_HW_POS`     | Pallino sulla mappa        |
 | ---------------- | -------------------------- |
-| `1`              | 🟡 giallo (posizione da indirizzo di rete) |
-| `0`              | 🟢 verde (posizione da GPS a bordo) |
+| `1`              | giallo (posizione da indirizzo di rete) |
+| `0`              | verde (posizione da GPS a bordo) |
 | `null` / assente | nessun pallino             |
 
 Se non arrivano nuovi dati per **20 secondi**, il pallino viene tolto dalla
@@ -263,16 +265,18 @@ Esempio di messaggio minimo con solo `virtual` e particolato:
 1. Il sensore pubblica su `{osservatorio}/{sensore}/data`
    (es. `mimosa/rpi-zero-1/data`).
 2. Apri la dashboard, seleziona **Osservatorio** e **Sensore** e premi **Connetti**.
-3. Usa il pulsante **+** accanto ai menu (o doppio click sul menu Sensore) per
-   aggiungere osservatori/sensori personalizzati: restano memorizzati nel browser.
+3. Usa il pulsante **+** accanto al menu Osservatorio per aggiungerne uno
+   nuovo, oppure digita un nome nel campo **Sensore** e scegli
+   **Aggiungi «nome»**: osservatori e sensori personalizzati restano
+   memorizzati nel browser.
 
 ---
 
 ## 7. Esportazione dati
 
-Il pulsante **📥 Esporta** scarica **tutto lo storico** della selezione corrente
+Il pulsante **Esporta** scarica **tutto lo storico** della selezione corrente
 (osservatorio/sensore), non solo gli ultimi 50 campioni mostrati in tabella.
-Scegli CSV e/o JSON e premi **⬇️ Scarica selezionati**.
+Scegli CSV e/o JSON e premi **Scarica selezionati**.
 
 I file vengono generati dal server leggendo direttamente SQLite, in streaming:
 non c'è più il limite di 5.000 righe e non serve tenere tutto in memoria.
@@ -285,9 +289,9 @@ non c'è più il limite di 5.000 righe e non serve tenere tutto in memoria.
 I record scaricati vengono marcati come **esportati** (contatore "Esportati" e
 riga evidenziata in tabella):
 
-- **🧹 Cancella esportati** elimina dal database solo i dati già esportati e
+- **Cancella esportati** elimina dal database solo i dati già esportati e
   lascia intatti quelli arrivati nel frattempo.
-- **🗑️ Cancella Dati** svuota invece tutto lo storico.
+- **Cancella Dati** svuota invece tutto lo storico.
 
 > L'export è anche il modo più semplice per fare un **backup** dei dati:
 > scarica il CSV/JSON prima di cancellare o cambiare computer.
@@ -364,13 +368,13 @@ appartengono al database.
   Se accanto ci sono `mimosa.db-wal` e `mimosa.db-shm`, copiali insieme al
   database. In alternativa, scarica CSV/JSON dalla dashboard: è un backup
   completo dei dati ed è leggibile anche senza MIMOSA.
-- **Cancellare lo storico**: usa **🗑️ Cancella Dati**, oppure ferma il programma
+- **Cancellare lo storico**: usa **Cancella Dati**, oppure ferma il programma
   ed elimina `mimosa.db`.
 - **Ripristino**: rimetti il file `mimosa.db` accanto al binario e riavvia.
 - **Migrazione**: se stai arrivando da una versione precedente, i campioni che
   erano in `localStorage` vengono importati automaticamente al primo avvio.
 - **API locale**: la dashboard usa `http://localhost:8080/api/...`
-  (`/api/status`, `/api/samples`, `/api/stats`, `/api/export`, `/api/import`).
+  (`/api/status`, `/api/samples`, `/api/stats`, `/api/sensori`, `/api/export`, `/api/import`).
   Il server è pensato per l'uso locale e non ha autenticazione: non esporlo su
   una rete non fidata.
 

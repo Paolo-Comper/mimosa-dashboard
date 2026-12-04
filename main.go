@@ -31,8 +31,8 @@ var assets embed.FS
 
 // versione può essere sovrascritta in build con:
 //
-//	-ldflags "-X main.versione=1.5.1"
-var versione = "1.5.1"
+//	-ldflags "-X main.versione=1.6.0"
+var versione = "1.6.0"
 
 const logo = `
   ╔══════════════════════════════════════════╗

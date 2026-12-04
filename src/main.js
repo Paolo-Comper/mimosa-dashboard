@@ -24,14 +24,37 @@ function toggleExportMenu(show) {
   var menu = $('exportMenu');
   var btn = $('exportBtn');
   var apri = typeof show === 'boolean' ? show : menu.hidden;
+
+  if (apri) {
+    // Misura lo spazio reale: se sotto il pulsante non c'è posto, il menu si
+    // apre verso l'alto per non uscire dallo schermo.
+    menu.hidden = false;
+    menu.classList.remove('drop-up');
+    var rect = btn.getBoundingClientRect();
+    var spazioSotto = window.innerHeight - rect.bottom;
+    if (spazioSotto < menu.offsetHeight + 16 && rect.top > menu.offsetHeight + 16) {
+      menu.classList.add('drop-up');
+    }
+  }
+
   menu.hidden = !apri;
   btn.setAttribute('aria-expanded', String(apri));
 }
 
 function bindEventi() {
   connectBtn.addEventListener('click', connectMQTT);
-  osservatorioSelect.addEventListener('change', onSelectionChange);
-  sensoreSelect.addEventListener('change', onSelectionChange);
+
+  osservatorioSelect.addEventListener('change', function () {
+    currentOsservatorio = osservatorioSelect.value;
+    // Aggiorna i suggerimenti per il nuovo osservatorio; se il sensore scelto
+    // non esiste più, aggiornaSensoriElenco() azzera la scelta.
+    aggiornaSensoriElenco().then(function () {
+      onSelectionChange();
+    });
+  });
+
+  inizializzaSensoreCombobox();
+  inizializzaOsservatorioSelect();
 
   brokerInput.addEventListener('change', function () {
     var value = brokerInput.value.trim();
@@ -74,24 +97,10 @@ function bindEventi() {
     var name = prompt('Inserisci il nome del nuovo osservatorio:');
     if (name && name.trim()) {
       addOsservatorio(name.trim());
-      onSelectionChange();
-    }
-  });
-
-  document.getElementById('addSensoreBtn').addEventListener('click', function () {
-    var name = prompt('Inserisci il nome del nuovo sensore:');
-    if (name && name.trim()) {
-      addSensore(name.trim());
-      onSelectionChange();
-    }
-  });
-
-  // Double-click per aggiungere rapidamente un sensore (fallback)
-  sensoreSelect.addEventListener('dblclick', function () {
-    var name = prompt('Inserisci il nome del sensore:');
-    if (name && name.trim()) {
-      addSensore(name.trim());
-      onSelectionChange();
+      sincronizzaOsservatorioUI();
+      aggiornaSensoriElenco().then(function () {
+        onSelectionChange();
+      });
     }
   });
 }
@@ -99,7 +108,6 @@ function bindEventi() {
 // ---- Init asincrona: config locale, migrazione, stato server, storico ----
 function inizializzaApp() {
   populateOsservatorioSelect();
-  populateSensoreSelect();
 
   var savedBroker = loadBroker();
   if (savedBroker) brokerInput.value = savedBroker;
@@ -108,8 +116,12 @@ function inizializzaApp() {
     .then(inizializzaStatoMQTT)
     .then(function () {
       if (!currentOsservatorio) currentOsservatorio = osservatorioSelect.value;
-      if (!currentSensore) currentSensore = sensoreSelect.value;
+      if (!currentSensore) currentSensore = sensoreScelto() || ALL;
+      impostaSensoreUI(currentSensore === ALL ? '' : currentSensore);
       currentTopic.textContent = getSubscribeTopic();
+      return caricaSensoriArchivio();
+    })
+    .then(function () {
       return ricaricaSelezione();
     })
     .then(function () {
@@ -120,7 +132,7 @@ function inizializzaApp() {
       mostraAvviso(
         '<strong>Server MIMOSA non raggiungibile.</strong> Verifica che l\'eseguibile sia in esecuzione ' +
         'e apri <a href="' + location.origin + '/">' + location.origin + '</a> (non il file index.html).' +
-        '<br><small>Dettaglio: ' + (err && err.message ? err.message : err) + '</small>'
+        '<br><small>Dettaglio: ' + sfuggiHTML(err && err.message ? err.message : err) + '</small>'
       );
       mostraStato('disconnected', 'Server non raggiungibile', err && err.message ? err.message : '');
     });

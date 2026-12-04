@@ -91,6 +91,10 @@ assert.strictEqual(etichettaSorgenteGPS(1), 'rete');
 assert.strictEqual(etichettaSorgenteGPS(0), 'GPS a bordo');
 assert.strictEqual(etichettaSorgenteGPS(null), 'sorgente n/d');
 
+// --- escaping HTML: topic e payload MQTT non sono fidati ---
+assert.strictEqual(sfuggiHTML('<img src=x onerror=1>'), '&lt;img src=x onerror=1&gt;');
+assert.strictEqual(sfuggiHTML('a & "b"'), 'a &amp; &quot;b&quot;');
+
 // --- pressione hPa/Pa ---
 assert.strictEqual(normalizzaPressione(100438), 1004.38);
 assert.ok(Math.abs(normalizzaPressione(1004.38) - 1004.38) < 1e-9);

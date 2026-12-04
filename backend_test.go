@@ -197,6 +197,16 @@ func TestStore(t *testing.T) {
 		t.Fatalf("ultimi campioni inattesi: %+v, %v", ultimi, err)
 	}
 
+	// Sensori distinti per l'autocompletamento, filtrati per osservatorio.
+	sensori, err := store.sensori("mimosa")
+	if err != nil || len(sensori) != 1 || sensori[0] != "s1" {
+		t.Fatalf("sensori(mimosa) = %v, %v; atteso [s1]", sensori, err)
+	}
+	sensori, err = store.sensori("")
+	if err != nil || len(sensori) != 2 || sensori[0] != "s1" || sensori[1] != "s2" {
+		t.Fatalf("sensori(tutti) = %v, %v; atteso [s1 s2]", sensori, err)
+	}
+
 	maxID, err := store.massimoID()
 	if err != nil {
 		t.Fatal(err)
@@ -365,6 +375,24 @@ func TestAPIStatusVersioneECSamplesReceivedAt(t *testing.T) {
 	}
 	if campioni[0].ReceivedAt <= 0 {
 		t.Fatalf("received_at non valorizzato: %+v", campioni[0])
+	}
+}
+
+func TestLeggiBodyJSONContentType(t *testing.T) {
+	var dst struct {
+		Records []json.RawMessage `json:"records"`
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/import", strings.NewReader(`{"records":[]}`))
+	req.Header.Set("Content-Type", "text/plain")
+	if err := leggiBodyJSON(httptest.NewRecorder(), req, 1024, &dst); err == nil {
+		t.Fatal("Content-Type text/plain deve essere rifiutato")
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/import", strings.NewReader(`{"records":[]}`))
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	if err := leggiBodyJSON(httptest.NewRecorder(), req, 1024, &dst); err != nil {
+		t.Fatalf("Content-Type application/json rifiutato: %v", err)
 	}
 }
 

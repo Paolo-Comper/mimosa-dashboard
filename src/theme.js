@@ -10,7 +10,8 @@
     const btn = document.getElementById('themeToggle');
     if (!btn) return;
     const dark = temaCorrente() === 'dark';
-    btn.textContent = dark ? '☀️ Giorno' : '🌙 Notte';
+    const label = document.getElementById('themeToggleLabel');
+    if (label) label.textContent = dark ? 'Giorno' : 'Notte';
     btn.setAttribute('aria-label', dark ? 'Passa al tema chiaro' : 'Passa al tema scuro');
   }
 
