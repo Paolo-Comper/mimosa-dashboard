@@ -19,6 +19,11 @@
 
 ---
 
+> [!CAUTION]
+> **ATTENZIONE:** aggiornate alla versione **1.6.0 o superiore**. Le versioni precedenti presentano una vulnerabilità di sicurezza.
+
+---
+
 ## Anteprima
 
 <img src="res/screenshot.png" alt="Screenshot della dashboard MIMOSA" width="100%">
