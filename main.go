@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -31,8 +33,8 @@ var assets embed.FS
 
 // versione può essere sovrascritta in build con:
 //
-//	-ldflags "-X main.versione=1.6.0"
-var versione = "1.6.0"
+//	-ldflags "-X main.versione=1.6.1"
+var versione = "1.6.1"
 
 const logo = `
   ╔══════════════════════════════════════════╗
@@ -112,6 +114,9 @@ DATI DI TEST (--test)
 
 ALTRE OPZIONI
   --db FILE        Database SQLite dello storico            default "mimosa.db"
+  --host ADDR      Indirizzo di ascolto                     default "localhost"
+  --token TOKEN    Password per l'accesso di rete           (o MIMOSA_TOKEN)
+  --broker-allow   Allowlist broker (host/IP/CIDR, virgole)  default: nessun vincolo
   --version        Mostra la versione ed esce
   PORT=9090 ./mimosa                     Cambia la porta del server (default 8080)
   ./mimosa --test <sensore> <count>      Vecchia sintassi (ancora supportata)
@@ -355,6 +360,9 @@ func main() {
 	brokerFlag := flag.String("broker", "broker.hivemq.com", "Host del broker MQTT")
 	countFlag := flag.Int("count", 0, "Numero di messaggi di test (0 o assente = infinito)")
 	dbFlag := flag.String("db", "mimosa.db", "Percorso del database SQLite")
+	hostFlag := flag.String("host", "localhost", "Indirizzo di ascolto (default solo locale)")
+	tokenFlag := flag.String("token", "", "Password/token per l'accesso di rete (o variabile MIMOSA_TOKEN)")
+	brokerAllowFlag := flag.String("broker-allow", "", "Allowlist broker MQTT: host, IP o CIDR separati da virgola")
 	versionFlag := flag.Bool("version", false, "Mostra la versione ed esce")
 	flag.Usage = func() { fmt.Print(helpText) }
 	flag.Parse()
@@ -366,6 +374,24 @@ func main() {
 	if *versionFlag {
 		fmt.Println("MIMOSA " + versione)
 		return
+	}
+
+	impostaAllowlistBroker(*brokerAllowFlag)
+
+	// La modalità sviluppo non deve mai essere raggiungibile dalla rete.
+	if *devFlag && !hostLoopback(*hostFlag) {
+		echo("Modalità sviluppo: ascolto limitato a 127.0.0.1")
+		*hostFlag = "127.0.0.1"
+	}
+
+	token := strings.TrimSpace(*tokenFlag)
+	if token == "" {
+		token = strings.TrimSpace(os.Getenv("MIMOSA_TOKEN"))
+	}
+	tokenGenerato := false
+	if token == "" && !hostLoopback(*hostFlag) {
+		token = generaToken()
+		tokenGenerato = true
 	}
 
 	// Quali opzioni ha impostato l'utente (per distinguerle dai default)
@@ -425,12 +451,41 @@ func main() {
 	// Trova una porta libera. Se una porta è occupata da una vecchia istanza di
 	// MIMOSA (riconosciuta dall'API /api/status) la chiude; se invece è occupata
 	// da un altro programma non lo tocca e passa alla porta successiva.
+	lc := net.ListenConfig{
+		Control: func(network, address string, c syscall.RawConn) error {
+			return c.Control(reuseAddrControl)
+		},
+	}
+	ascolta := func(porta int) ([]net.Listener, error) {
+		var aperti []net.Listener
+		for _, indirizzo := range indirizziAscolto(*hostFlag, porta) {
+			ln, err := lc.Listen(context.Background(), "tcp", indirizzo)
+			if err != nil {
+				// Su sistemi senza IPv6 ::1 non è disponibile: si prosegue
+				// con IPv4, che è comunque sufficiente per localhost.
+				if strings.HasPrefix(indirizzo, "[::1]:") &&
+					(errors.Is(err, syscall.EADDRNOTAVAIL) || errors.Is(err, syscall.EAFNOSUPPORT)) {
+					continue
+				}
+				for _, aperto := range aperti {
+					aperto.Close()
+				}
+				return nil, err
+			}
+			aperti = append(aperti, ln)
+		}
+		if len(aperti) == 0 {
+			return nil, fmt.Errorf("nessun indirizzo di ascolto disponibile")
+		}
+		return aperti, nil
+	}
+
 	portaIniziale := port
 	libera := false
-	var ln net.Listener
+	var listeners []net.Listener
 	var err error
 	for tentativo := 0; tentativo < 10; tentativo++ {
-		ln, err = net.Listen("tcp", fmt.Sprintf(":%d", port))
+		listeners, err = ascolta(port)
 		if err == nil {
 			libera = true
 			break
@@ -439,7 +494,7 @@ func main() {
 			killPort(port)
 			for i := 0; i < 5; i++ {
 				time.Sleep(1 * time.Second)
-				ln, err = net.Listen("tcp", fmt.Sprintf(":%d", port))
+				listeners, err = ascolta(port)
 				if err == nil {
 					echo(fmt.Sprintf("Chiusa la vecchia istanza MIMOSA sulla porta %d", port))
 					libera = true
@@ -458,13 +513,12 @@ func main() {
 	if port != portaIniziale {
 		echo(fmt.Sprintf("Porta %d occupata: MIMOSA usa %d", portaIniziale, port))
 	}
-	ln.Close()
 
 	// Handler HTTP
 	var fileServer http.Handler
 	if *devFlag {
 		echo("Modalita sviluppo: leggo i file da disco")
-		fileServer = http.FileServer(http.Dir("."))
+		fileServer = fileServerSviluppo(".")
 	} else {
 		subFS, _ := fs.Sub(assets, ".")
 		fileServer = http.FileServer(http.FS(subFS))
@@ -482,33 +536,40 @@ func main() {
 	gestore = nuovoGestoreMQTT(store, hub)
 	api := &API{store: store, mqtt: gestore, hub: hub}
 
-	// Listener con SO_REUSEADDR
-	lc := net.ListenConfig{
-		Control: func(network, address string, c syscall.RawConn) error {
-			return c.Control(reuseAddrControl)
-		},
-	}
-	listener, err := lc.Listen(nil, "tcp", fmt.Sprintf(":%d", port))
-	if err != nil {
-		log.Fatalf("listen: %v", err)
-	}
-
 	mux := http.NewServeMux()
 	registraAPI(mux, api)
 	mux.Handle("/", noCache(fileServer))
 
+	var handler http.Handler = mux
+	handler = autenticazione(token, handler)
+	handler = validaHostOrigin(*hostFlag, handler)
+	handler = limitaRichiesteAPI(handler)
+	handler = sicurezzaHeaders(handler)
+
 	server := &http.Server{
-		Handler:           mux,
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
 		ErrorLog:          log.Default(),
 	}
 
 	// Stampa info
 	fmt.Print(logo)
 	fmt.Println()
-	url := fmt.Sprintf("http://localhost:%d", port)
+	url := "http://" + net.JoinHostPort(hostPerURL(*hostFlag), strconv.Itoa(port))
 	echo("MIMOSA " + versione)
 	echo("Apri il browser: " + url)
+	echo("Ascolto su: " + strings.Join(indirizziAscolto(*hostFlag, port), ", "))
+	if token != "" {
+		echo("Autenticazione: utente qualsiasi, password/token")
+	}
+	if tokenGenerato {
+		echo("Token generato per questa sessione: " + token)
+	}
+	if !hostLoopback(*hostFlag) {
+		echo("ATTENZIONE: accesso di rete abilitato; usa --token/MIMOSA_TOKEN per un token stabile.")
+	}
 	echo("Database: " + *dbFlag)
 	if stats, err := store.statistiche("", ""); err == nil {
 		echo(fmt.Sprintf("Campioni in archivio: %d", stats.Totale))
@@ -531,12 +592,15 @@ func main() {
 	}()
 
 	// Avvia server HTTP in goroutine (NON blocca)
-	go func() {
-		err := server.Serve(listener)
-		if err != nil && err != http.ErrServerClosed {
-			log.Printf("server error: %v", err)
-		}
-	}()
+	for _, listener := range listeners {
+		listener := listener
+		go func() {
+			err := server.Serve(listener)
+			if err != nil && err != http.ErrServerClosed {
+				log.Printf("server error: %v", err)
+			}
+		}()
+	}
 
 	// Riprende l'ultima sottoscrizione salvata (se l'utente non l'ha disattivata)
 	go gestore.Autoconnetti()

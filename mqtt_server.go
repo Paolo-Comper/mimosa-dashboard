@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math/rand"
-	"net/url"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -36,10 +36,15 @@ type GestoreMQTT struct {
 	hub    *Hub
 	client mqtt.Client
 	stato  StatoMQTT
+	limite *limitatore
 }
 
 func nuovoGestoreMQTT(store *Store, hub *Hub) *GestoreMQTT {
-	return &GestoreMQTT{store: store, hub: hub}
+	return &GestoreMQTT{
+		store:  store,
+		hub:    hub,
+		limite: nuovoLimitatore(1000, time.Second), // tetto ai messaggi MQTT accettati
+	}
 }
 
 func (g *GestoreMQTT) Stato() StatoMQTT {
@@ -140,6 +145,12 @@ func (g *GestoreMQTT) connetti(brokerRaw, topic string) (StatoMQTT, error) {
 	if err != nil {
 		return g.Stato(), err
 	}
+	// Valida gli indirizzi risolti e "pinna" l'IP: evita SSRF verso indirizzi
+	// riservati e impedisce che il DNS cambi destinazione dopo il controllo.
+	brokerPinnato, brokerOriginale, err := pinBrokerURL(brokerURL)
+	if err != nil {
+		return g.Stato(), err
+	}
 
 	// Chiude l'eventuale connessione precedente.
 	g.mu.Lock()
@@ -152,7 +163,7 @@ func (g *GestoreMQTT) connetti(brokerRaw, topic string) (StatoMQTT, error) {
 	}
 
 	opts := mqtt.NewClientOptions()
-	opts.AddBroker(brokerURL)
+	opts.AddBroker(brokerPinnato)
 	opts.SetClientID("mimosa-server-" + randString(8))
 	opts.SetCleanSession(true)
 	opts.SetAutoReconnect(true)
@@ -162,10 +173,16 @@ func (g *GestoreMQTT) connetti(brokerRaw, topic string) (StatoMQTT, error) {
 	opts.SetConnectTimeout(10 * time.Second)
 	opts.SetOrderMatters(false)
 
-	if u, err := url.Parse(brokerURL); err == nil {
-		if u.Scheme == "ssl" || u.Scheme == "tls" || u.Scheme == "wss" {
-			opts.SetTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.Hostname()})
-		}
+	switch brokerOriginale.Scheme {
+	case "ssl", "tls", "mqtts":
+		// L'URL contiene ora l'IP verificato: per la verifica del certificato
+		// serve il nome originale del broker.
+		opts.SetTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12, ServerName: brokerOriginale.Hostname()})
+	case "wss":
+		opts.SetTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12, ServerName: brokerOriginale.Hostname()})
+		opts.SetHTTPHeaders(http.Header{"Host": []string{brokerOriginale.Host}})
+	case "ws":
+		opts.SetHTTPHeaders(http.Header{"Host": []string{brokerOriginale.Host}})
 	}
 
 	opts.SetOnConnectHandler(func(cli mqtt.Client) {
@@ -279,21 +296,21 @@ type campioneEvento struct {
 }
 
 func (g *GestoreMQTT) onMessage(_ mqtt.Client, msg mqtt.Message) {
-	raw := msg.Payload()
-	var meta struct {
-		Timestamp *float64 `json:"timestamp"`
-		ClientID  string   `json:"client_id"`
-	}
-	if err := json.Unmarshal(raw, &meta); err != nil || meta.Timestamp == nil {
+	if !g.limite.consenti("mqtt") {
 		return
 	}
-	topic := msg.Topic()
-	osservatorio, sensore, ok := parseTopicMQTT(topic)
+	raw := msg.Payload()
+	timestamp, osservatorio, sensore, ok := validoMessaggioMQTT(raw, msg.Topic())
 	if !ok {
 		return
 	}
+	topic := msg.Topic()
+	var meta struct {
+		ClientID string `json:"client_id"`
+	}
+	_ = json.Unmarshal(raw, &meta)
 	campione := Campione{
-		Timestamp:    *meta.Timestamp,
+		Timestamp:    timestamp,
 		Topic:        topic,
 		Osservatorio: osservatorio,
 		Sensore:      sensore,

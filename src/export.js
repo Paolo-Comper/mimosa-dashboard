@@ -30,9 +30,16 @@ function esportaSelezionati() {
   formati.forEach(function (f, i) {
     setTimeout(function () { scaricaFormato(f); }, i * 700);
   });
-  // il server marca i record come esportati durante lo streaming
+  // La GET di export è senza effetti collaterali: la marcatura "esportati"
+  // avviene con una POST esplicita dopo l'avvio dei download.
   setTimeout(function () {
-    aggiornaStatistiche().then(updateDashboard).catch(function () {});
+    apiRichiesta('/api/export/mark', 'POST', {
+      osservatorio: currentOsservatorio || '',
+      sensore: currentSensore || ''
+    })
+      .then(function () { return aggiornaStatistiche(); })
+      .then(updateDashboard)
+      .catch(function () {});
   }, 2500);
 }
 

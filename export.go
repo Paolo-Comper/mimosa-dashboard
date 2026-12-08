@@ -171,6 +171,21 @@ func (p posizioneExport) campoSource() string {
 	return p.source
 }
 
+// neutralizzaFormulaCSV impedisce che un valore proveniente dal broker (nome
+// osservatorio/sensore/sorgente GPS) venga interpretato come formula da un
+// foglio di calcolo. Il valore resta leggibile: l'apostrofo iniziale è il
+// prefisso standard usato da Excel/LibreOffice per forzare il testo.
+func neutralizzaFormulaCSV(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	return s
+}
+
 func rigaCSV(c Campione) ([]string, error) {
 	var p expPayload
 	if err := json.Unmarshal(c.Payload, &p); err != nil {
@@ -189,8 +204,8 @@ func rigaCSV(c Campione) ([]string, error) {
 	return []string{
 		formatNum(c.Timestamp),
 		dataOra,
-		c.Osservatorio,
-		c.Sensore,
+		neutralizzaFormulaCSV(c.Osservatorio),
+		neutralizzaFormulaCSV(c.Sensore),
 		campoNum(p.PMS.PM1),
 		campoNum(p.PMS.PM25),
 		campoNum(p.PMS.PM10),
@@ -209,7 +224,7 @@ func rigaCSV(c Campione) ([]string, error) {
 		pos.campoAlt(),
 		pos.campoSats(),
 		valid,
-		pos.campoSource(),
+		neutralizzaFormulaCSV(pos.campoSource()),
 		pos.campoAcc(),
 		hwPos,
 	}, nil

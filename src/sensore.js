@@ -75,7 +75,7 @@ function renderSensoreMenu() {
     var attivo = i === sensoreIndiceAttivo ? ' active' : '';
     var sel = (v.sensore === sensoreScelto()) ? ' selected' : '';
     var nomeMostrato = v.tipo === 'nuovo'
-      ? 'Aggiungi «' + v.etichetta + '»'
+      ? 'Aggiungi «' + sfuggiSensore(v.etichetta) + '»'
       : evidenziaSensore(v.etichetta, normalizzaSensore(query));
 
     html += '<div class="combo-item ' + v.tipo + attivo + sel + '"' +

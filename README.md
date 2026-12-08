@@ -20,7 +20,7 @@
 ---
 
 > [!CAUTION]
-> **ATTENZIONE:** aggiornate alla versione **1.6.0 o superiore**. Le versioni precedenti presentano una vulnerabilità di sicurezza.
+> **ATTENZIONE:** aggiornate alla versione **1.6.1 o superiore**. Le versioni precedenti presentano vulnerabilità di sicurezza.
 
 ---
 

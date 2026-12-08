@@ -1,55 +1,65 @@
-# MIMOSA v1.6.0 — Sicurezza e selezione sensori rinnovata
+# MIMOSA v1.6.1 — Correzioni di sicurezza
 
-Release del 4 dicembre 2026. Include **solo Linux e Windows**: la versione
+Release dell'8 dicembre 2026. Include **solo Linux e Windows**: la versione
 macOS non è inclusa perché non è stato possibile testarla.
 
-## Novità principali
-
-- **Nuovo selettore del sensore** — campo con ricerca e autocompletamento sui
-  sensori già presenti nel database. Si può selezionare un sensore esistente
-  oppure scriverne uno nuovo; i suggerimenti mostrano solo il nome. Rimossa
-  l'opzione "Tutti i sensori": per connettersi è necessario scegliere un
-  sensore. Se lo si cancella durante la connessione, la connessione viene
-  chiusa in modo coerente.
-- **Selettore dell'osservatorio rinnovato** — lista personalizzata con lo
-  stesso aspetto del campo Sensore, in tema chiaro e scuro.
-- **Interfaccia senza emoji** — icone SVG e indicatori tipografici al posto
-  delle emoji: più coerenti e leggibili su tutti i sistemi.
-- **Menu Esporta sempre visibile** — su schermi bassi o con tabella vuota il
-  menu si apre verso l'alto e resta dentro la finestra.
-- **Spaziatura della tabella** — i pulsanti Esporta / Cancella esportati /
-  Cancella dati non sono più appoggiati alla tabella.
+Questa release chiude i problemi emersi dal security audit interno
+(`SECURITY_AUDIT.md`) e dal relativo rapporto di correzione
+(`SECURITY_FIX_REPORT.md`). **L'aggiornamento è consigliato a tutti.**
 
 ## Correzioni di sicurezza
 
-- **XSS memorizzato** — i valori provenienti dal topic e dal payload MQTT
-  (osservatorio, sensore, misure, coordinate) vengono ora escapati prima di
-  essere inseriti nell'HTML di tabella, mappa e messaggi di errore. Un sensore
-  con un nome malevolo non può più eseguire script nella dashboard.
-- **CSRF sulle API locali** — le richieste con body JSON (`/api/import`,
-  `/api/mqtt/connect`) accettano solo `Content-Type: application/json`;
-  le richieste "semplici" `text/plain` o `form-urlencoded` vengono rifiutate.
+- **Accesso di rete protetto** — il server ora ascolta solo su `localhost` per
+  impostazione predefinita. Per esporlo in rete bisogna indicare `--host` e
+  viene richiesta l'autenticazione tramite `--token` o la variabile
+  `MIMOSA_TOKEN` (se manca, viene generato un token casuale e stampato a
+  schermo). Il browser usa l'autenticazione HTTP Basic e la riutilizza per API,
+  stream SSE ed esportazioni.
+- **Protezione da DNS rebinding e CSRF** — vengono validati gli header `Host` e
+  `Origin`; le richieste cross-site che cambiano stato vengono rifiutate.
+  `/api/mqtt/disconnect` richiede `Content-Type: application/json`.
+- **Broker MQTT validato** — gli indirizzi risolti vengono controllati (niente
+  indirizzi link-local, multicast o metadata cloud) e l'IP verificato viene
+  usato direttamente per la connessione, evitando cambi di destinazione via
+  DNS. Con `--broker-allow` è possibile limitare i broker consentiti.
+- **Dati MQTT e importazioni validati** — topic, nomi e payload anomali vengono
+  scartati; dimensione e numero di record sono limitati per evitare abusi.
+- **Protezione da esaurimento risorse** — limite ai client SSE simultanei, rate
+  limit sulle API e sui messaggi MQTT, timeout HTTP.
+- **Export CSV sicuro** — i valori testuali provenienti dal broker che iniziano
+  con `=`, `+`, `-`, `@`, tab o ritorno carrello vengono neutralizzati, evitando
+  l'esecuzione di formule nei fogli di calcolo.
+- **Self-XSS nell'autocompletamento** — la voce "Aggiungi sensore" escapa
+  correttamente il testo digitato.
+- **Modalità sviluppo** — `--dev` ascolta solo in locale e serve unicamente i
+  file statici della dashboard, senza esporre database o sorgenti.
+- **Header di sicurezza** — CSP, `X-Content-Type-Options`, `X-Frame-Options`,
+  `Referrer-Policy` e `Permissions-Policy` su tutte le risposte.
 
-## Correzioni e miglioramenti
+## Cambiamenti di comportamento
 
-- Nuovo endpoint `GET /api/sensori?osservatorio=...` per i suggerimenti.
-- Connessione bloccata con un messaggio chiaro se non è stato scelto un
-  sensore; il campo viene evidenziato e riceve il focus.
-- Popup della mappa riorganizzati con righe ed etichette leggibili.
-- Test aggiunti per escaping HTML, filtro dei sensori e validazione del
-  `Content-Type`.
-- Corretti alcuni dettagli di stile del selettore e delle righe esportate.
+- L'accesso dalla rete non è più attivo per impostazione predefinita: usare
+  `--host 0.0.0.0` (o l'indirizzo desiderato) e un token.
+- La marcatura dei record come "esportati" non avviene più durante la `GET`
+  `/api/export`: la dashboard usa il nuovo endpoint `POST /api/export/mark`.
+  I client che si affidavano al vecchio comportamento devono aggiornarsi.
+- I valori testuali esportati in CSV che iniziano con i caratteri indicati
+  sopra ricevono un apostrofo iniziale, così i fogli di calcolo li trattano
+  come testo.
 
 ## Note per l'aggiornamento
 
-- La **1.6.0 sostituisce la 1.5.1**: scarica il nuovo binario.
+- La **1.6.1 sostituisce la 1.6.0**: scarica il nuovo binario.
 - Il database `mimosa.db` delle versioni precedenti è compatibile: nessuna
   migrazione.
 - Apri sempre l'URL `http://localhost:8080` stampato all'avvio; **non aprire
   `index.html` come file** (le API del server non sono raggiungibili da
   `file://`).
-- Se il broker non risponde sulla porta `1883`, usa `ssl://host:8883` oppure un
-  URL `ws://`/`wss://`.
+- Per l'uso in rete, scegli un token lungo e casuale e, se possibile, metti
+  MIMOSA dietro un reverse proxy HTTPS.
+- Se usi il broker pubblico predefinito, chiunque conosca il topic può
+  pubblicare dati: per installazioni reali usa un broker privato con TLS,
+  autenticazione e ACL.
 
 ## Download
 
@@ -78,6 +88,6 @@ stampato nel terminale e aprilo a mano (non aprire il file `index.html`).
 ## Checksums SHA-256
 
 ```text
-eeb1dad29da5cf39823f349d2e837f2d0d69ed5b70c3f7ef773730fbfb9df7ed  mimosa-linux-amd64
-61c2cb8bd1b137cd6580d66d07f4cbf8b7b1985be7763c19c9cfbb2c62b91b62  mimosa-windows-amd64.exe
+91998c8349cba9dc4728fcf24eb81171cc16df6d6ced61694784080264a45d4e  mimosa-linux-amd64
+261661655bd1b97ce223ed49b10f600a5d6cf52c213e6c81985c44ae572249ab  mimosa-windows-amd64.exe
 ```

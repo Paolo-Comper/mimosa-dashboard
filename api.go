@@ -68,6 +68,11 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	ch := make(chan eventoSSE, 64)
 	h.mu.Lock()
+	if len(h.clienti) >= maxClientiSSE {
+		h.mu.Unlock()
+		http.Error(w, "troppe connessioni SSE", http.StatusServiceUnavailable)
+		return
+	}
 	h.clienti[ch] = struct{}{}
 	h.mu.Unlock()
 	defer func() {
@@ -126,6 +131,7 @@ func registraAPI(mux *http.ServeMux, api *API) {
 	mux.HandleFunc("GET /api/samples", api.handleSamples)
 	mux.HandleFunc("GET /api/export", api.handleExport)
 	mux.HandleFunc("GET /api/stream", api.hub.ServeHTTP)
+	mux.HandleFunc("POST /api/export/mark", api.handleExportMark)
 	mux.HandleFunc("POST /api/mqtt/connect", api.handleConnect)
 	mux.HandleFunc("POST /api/mqtt/disconnect", api.handleDisconnect)
 	mux.HandleFunc("DELETE /api/samples", api.handleDeleteSamples)
@@ -245,6 +251,12 @@ func (a *API) handleConnect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleDisconnect(w http.ResponseWriter, r *http.Request) {
+	// Come per connect/import: una richiesta "semplice" cross-site
+	// (form-urlencoded o text/plain) non deve poter cambiare stato.
+	if err := richiediJSONContentType(r); err != nil {
+		erroreJSON(w, http.StatusUnsupportedMediaType, err)
+		return
+	}
 	scriviJSON(w, http.StatusOK, a.mqtt.Disconnetti())
 }
 
@@ -270,12 +282,20 @@ func (a *API) handleImport(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Records []json.RawMessage `json:"records"`
 	}
-	if err := leggiBodyJSON(w, r, 64<<20, &body); err != nil {
+	if err := leggiBodyJSON(w, r, maxImportBody, &body); err != nil {
 		erroreJSON(w, http.StatusBadRequest, err)
+		return
+	}
+	if len(body.Records) > maxImportRecords {
+		erroreJSON(w, http.StatusBadRequest,
+			fmt.Errorf("troppi record: massimo %d per importazione", maxImportRecords))
 		return
 	}
 	var campioni []Campione
 	for _, raw := range body.Records {
+		if len(raw) > maxPayloadMQTT {
+			continue // payload singolo troppo grande
+		}
 		var meta struct {
 			Timestamp    *float64 `json:"timestamp"`
 			Topic        string   `json:"topic"`
@@ -284,6 +304,9 @@ func (a *API) handleImport(w http.ResponseWriter, r *http.Request) {
 			ClientID     string   `json:"client_id"`
 		}
 		if err := json.Unmarshal(raw, &meta); err != nil || meta.Timestamp == nil {
+			continue
+		}
+		if _, ok := validoPayloadGrezzo(raw); !ok {
 			continue
 		}
 		osservatorio, sensore := meta.Osservatorio, meta.Sensore
@@ -298,11 +321,13 @@ func (a *API) handleImport(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if osservatorio == "" || sensore == "" {
+		if !validoNomeMQTT(osservatorio) || !validoNomeMQTT(sensore) {
 			continue
 		}
 		if topic == "" {
 			topic = osservatorio + "/" + sensore + "/data"
+		} else if len(topic) > maxTopicMQTT || !testoSenzaControlli(topic) {
+			continue
 		}
 		campioni = append(campioni, Campione{
 			Timestamp:    *meta.Timestamp,
@@ -366,9 +391,6 @@ func (a *API) handleExport(w http.ResponseWriter, r *http.Request) {
 			log.Printf("export CSV: %v", err)
 			return
 		}
-		if err := a.store.segnaEsportati(osservatorio, sensore, maxID); err != nil {
-			log.Printf("export CSV: marcatura esportati: %v", err)
-		}
 	case "json":
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="`+nome+`"`)
@@ -401,8 +423,30 @@ func (a *API) handleExport(w http.ResponseWriter, r *http.Request) {
 			log.Printf("export JSON: %v", err)
 			return
 		}
-		if err := a.store.segnaEsportati(osservatorio, sensore, maxID); err != nil {
-			log.Printf("export JSON: marcatura esportati: %v", err)
-		}
 	}
+}
+
+// handleExportMark marca come esportati i record fino al massimo ID corrente.
+// È una POST separata: la GET /api/export resta senza effetti collaterali e
+// non può essere usata per modificare lo stato tramite un semplice link.
+func (a *API) handleExportMark(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Osservatorio string `json:"osservatorio"`
+		Sensore      string `json:"sensore"`
+	}
+	if err := leggiBodyJSON(w, r, 64<<10, &req); err != nil {
+		erroreJSON(w, http.StatusBadRequest, err)
+		return
+	}
+	maxID, err := a.store.massimoID()
+	if err != nil {
+		erroreJSON(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := a.store.segnaEsportati(req.Osservatorio, req.Sensore, maxID); err != nil {
+		erroreJSON(w, http.StatusInternalServerError, err)
+		return
+	}
+	a.hub.Broadcast("status", eventoStato(a.mqtt.Stato()))
+	scriviJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
