@@ -19,7 +19,7 @@ function connectMQTT() {
   if (sensoreDaScegliere()) return;
 
   var broker = (brokerInput ? brokerInput.value : DEFAULT_BROKER || '').trim();
-  var topic = getSubscribeTopic();
+  var topic = selezione.topic();
   isConnecting = true;
   connectBtn.textContent = 'Connessione...';
   mostraStato('connecting', 'Connessione...', broker + ' · ' + topic);
@@ -41,7 +41,7 @@ function connectMQTT() {
 
 // Connessione consentita solo con un sensore scelto esplicitamente.
 function sensoreDaScegliere() {
-  if (sensoreScelto()) return false;
+  if (selezione.sensoreScelto()) return false;
   if (sensoreCombo) sensoreCombo.classList.add('errore');
   if (sensoreInput) {
     sensoreInput.setAttribute('aria-invalid', 'true');
@@ -97,8 +97,7 @@ function inizializzaStatoMQTT() {
       if (stato.osservatorio) osservatorioSelect.value = stato.osservatorio;
       if (typeof sincronizzaOsservatorioUI === 'function') sincronizzaOsservatorioUI();
       impostaSensoreDaServer(stato.sensore);
-      currentOsservatorio = osservatorioSelect.value;
-      currentSensore = sensoreScelto() || ALL;
+      selezione.imposta(osservatorioSelect.value, selezione.sensoreScelto() || ALL);
       if (stato.broker) brokerInput.value = stato.broker;
     }
     applicaStatoMQTT(stato || {});
@@ -182,11 +181,6 @@ function sincronizzaDalServer() {
 
 // ---- Aggiornamento UI ----
 
-function appartieneAllaSelezione(d) {
-  return d.osservatorio === currentOsservatorio &&
-    (currentSensore === ALL || !currentSensore || d.sensore === currentSensore);
-}
-
 // Aggiunge un campione ricevuto in tempo reale (senza riscriverlo: lo salva
 // già il server). Tiene in RAM solo gli ultimi MAX_MEMORIA campioni.
 function aggiungiCampioneUI(sample) {
@@ -202,20 +196,19 @@ function aggiungiCampioneUI(sample) {
   }
   ultimoIdCampione = Math.max(ultimoIdCampione, sample.id || 0);
   ultimoArrivoDati = sample.received_at || Date.now();
-  if (appartieneAllaSelezione(d)) totaleCampioni += 1;
+  if (selezione.appartiene(d)) totaleCampioni += 1;
   updateDashboard();
 }
 
 // Cambio osservatorio/sensore: il server si ri-sottoscrive e la UI ricarica
 // lo storico della nuova selezione.
 function onSelectionChange() {
-  var topic = getSubscribeTopic();
+  selezione.imposta(osservatorioSelect.value, selezione.sensoreScelto() || ALL);
+  var topic = selezione.topic();
   currentTopic.textContent = topic;
-  currentOsservatorio = osservatorioSelect.value;
-  currentSensore = sensoreScelto() || ALL;
 
   // Senza un sensore scelto non si resta connessi.
-  if (mqttConnesso && !sensoreScelto()) {
+  if (mqttConnesso && !selezione.sensoreScelto()) {
     disconnectMQTT();
     mostraStato('disconnected', 'Seleziona un sensore', 'La connessione richiede un sensore');
     ricaricaSelezione().catch(function (err) {

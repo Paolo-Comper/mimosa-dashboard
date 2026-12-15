@@ -1,7 +1,7 @@
 /* ===== MIMOSA - Dashboard Render ===== */
 
 function updateDashboard() {
-  var filtered = datiFiltrati();
+  var filtered = selezione.filtra(allData);
 
   dataCount.textContent = (totaleCampioni || 0).toLocaleString('it-IT');
   $('exportedCount').textContent = (esportatiCampioni || 0).toLocaleString('it-IT');

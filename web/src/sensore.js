@@ -69,17 +69,18 @@ function renderSensoreMenu() {
   }
 
   var html = '<div class="combo-group-title">Sensori disponibili · ' +
-    sfuggiSensore(osservatorioSelect.value) + '</div>';
+    sfuggiSensore(selezione.osservatorio()) + '</div>';
 
+  var scelto = selezione.sensoreScelto();
   sensoreVoci.forEach(function (v, i) {
     var attivo = i === sensoreIndiceAttivo ? ' active' : '';
-    var sel = (v.sensore === sensoreScelto()) ? ' selected' : '';
+    var sel = (v.sensore === scelto) ? ' selected' : '';
     var nomeMostrato = v.tipo === 'nuovo'
       ? 'Aggiungi «' + sfuggiSensore(v.etichetta) + '»'
       : evidenziaSensore(v.etichetta, normalizzaSensore(query));
 
     html += '<div class="combo-item ' + v.tipo + attivo + sel + '"' +
-      ' role="option" aria-selected="' + (v.sensore === sensoreScelto()) + '"' +
+      ' role="option" aria-selected="' + (v.sensore === scelto) + '"' +
       ' data-index="' + i + '">' +
       '<span class="labels">' +
         '<span class="sensor-name">' + nomeMostrato + '</span>' +
@@ -133,10 +134,10 @@ function impostaSensoreDaServer(nome) {
   if (nome && nome !== ALL) {
     addSensore(nome);
     impostaSensoreUI(nome);
-    currentSensore = nome;
+    selezione.impostaSensore(nome);
   } else {
     impostaSensoreUI('');
-    currentSensore = ALL;
+    selezione.impostaSensore(ALL);
   }
 }
 
@@ -144,22 +145,24 @@ function selezionaSensoreVoce(voce) {
   if (!voce) return;
   addSensore(voce.sensore);
   impostaSensoreUI(voce.sensore);
-  currentSensore = voce.sensore;
+  selezione.impostaSensore(voce.sensore);
   chiudiSensoreMenu();
   if (sensoreInput) sensoreInput.focus();
   onSelectionChange();
 }
 
 function ripristinaSensoreUI() {
-  impostaSensoreUI(currentSensore && currentSensore !== ALL ? currentSensore : '');
+  var sensore = selezione.sensore();
+  impostaSensoreUI(sensore && sensore !== ALL ? sensore : '');
 }
 
 // Ricarica l'elenco dall'archivio e ridisegna il menu.
 function aggiornaSensoriElenco() {
   return caricaSensoriArchivio().then(function () {
-    if (sensoreScelto() && sensoriSuggeriti().indexOf(sensoreScelto()) === -1) {
+    var scelto = selezione.sensoreScelto();
+    if (scelto && sensoriSuggeriti().indexOf(scelto) === -1) {
       impostaSensoreUI('');
-      currentSensore = ALL;
+      selezione.impostaSensore(ALL);
     }
     renderSensoreMenu();
   });
@@ -167,7 +170,8 @@ function aggiornaSensoriElenco() {
 
 function inizializzaSensoreCombobox() {
   if (!sensoreInput) return;
-  impostaSensoreUI(currentSensore && currentSensore !== ALL ? currentSensore : '');
+  var sensore = selezione.sensore();
+  impostaSensoreUI(sensore && sensore !== ALL ? sensore : '');
 
   sensoreInput.addEventListener('focus', function () {
     apriSensoreMenu();
@@ -260,7 +264,7 @@ function inizializzaSensoreCombobox() {
   if (clear) {
     clear.addEventListener('click', function () {
       impostaSensoreUI('');
-      currentSensore = ALL;
+      selezione.impostaSensore(ALL);
       onSelectionChange();
       sensoreInput.focus();
       sensoreAperto = true;

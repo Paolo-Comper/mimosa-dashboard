@@ -1,8 +1,7 @@
-package main
+package app
 
 import (
 	"context"
-	"embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -23,18 +22,14 @@ import (
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
-)
 
-//go:embed index.html styles.css
-//go:embed src/*.js
-//go:embed src/vendor/*
-//go:embed res/LogoMarconi.png res/LogoOsservatorioUrbino.png res/LogoUniversitaDiUrbino.png res/LogoMimosa.png
-var assets embed.FS
+	"mimosa/web"
+)
 
 // versione può essere sovrascritta in build con:
 //
-//	-ldflags "-X main.versione=1.6.1"
-var versione = "1.6.1"
+//	-ldflags "-X mimosa/internal/app.versione=1.6.2"
+var versione = "1.6.2"
 
 const logo = `
   ╔══════════════════════════════════════════╗
@@ -351,7 +346,7 @@ func noCache(next http.Handler) http.Handler {
 
 // ── MAIN ────────────────────────────────────────────────────
 
-func main() {
+func Run() {
 	testFlag := flag.Bool("test", false, "Pubblica dati di test MQTT")
 	devFlag := flag.Bool("dev", false, "Modalita sviluppo (legge i file da disco)")
 	helpFlag := flag.Bool("help", false, "Mostra aiuto")
@@ -376,7 +371,7 @@ func main() {
 		return
 	}
 
-	impostaAllowlistBroker(*brokerAllowFlag)
+	allowlist := nuovaAllowlistBroker(*brokerAllowFlag)
 
 	// La modalità sviluppo non deve mai essere raggiungibile dalla rete.
 	if *devFlag && !hostLoopback(*hostFlag) {
@@ -518,9 +513,9 @@ func main() {
 	var fileServer http.Handler
 	if *devFlag {
 		echo("Modalita sviluppo: leggo i file da disco")
-		fileServer = fileServerSviluppo(".")
+		fileServer = fileServerSviluppo("web")
 	} else {
-		subFS, _ := fs.Sub(assets, ".")
+		subFS, _ := fs.Sub(web.Assets, ".")
 		fileServer = http.FileServer(http.FS(subFS))
 	}
 
@@ -533,8 +528,8 @@ func main() {
 
 	var gestore *GestoreMQTT
 	hub := nuovoHub(func() any { return eventoStato(gestore.Stato()) })
-	gestore = nuovoGestoreMQTT(store, hub)
-	api := &API{store: store, mqtt: gestore, hub: hub}
+	gestore = nuovoGestoreMQTT(store, hub, allowlist)
+	api := nuovaAPI(store, gestore, hub)
 
 	mux := http.NewServeMux()
 	registraAPI(mux, api)

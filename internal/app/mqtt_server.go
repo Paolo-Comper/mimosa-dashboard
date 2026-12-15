@@ -1,8 +1,7 @@
-package main
+package app
 
 import (
 	"crypto/tls"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -30,20 +29,24 @@ type StatoMQTT struct {
 type GestoreMQTT struct {
 	// opMu serializza connetti/disconnetti: evita due client MQTT in parallelo
 	// (es. auto-connect all'avvio + click su "Connetti").
-	opMu   sync.Mutex
-	mu     sync.Mutex
-	store  *Store
-	hub    *Hub
-	client mqtt.Client
-	stato  StatoMQTT
-	limite *limitatore
+	opMu       sync.Mutex
+	mu         sync.Mutex
+	store      *Store
+	hub        *Hub
+	client     mqtt.Client
+	stato      StatoMQTT
+	limite     *limitatore
+	allowlist  allowlistBroker
+	ammissione *Ammissione
 }
 
-func nuovoGestoreMQTT(store *Store, hub *Hub) *GestoreMQTT {
+func nuovoGestoreMQTT(store *Store, hub *Hub, allow allowlistBroker) *GestoreMQTT {
 	return &GestoreMQTT{
-		store:  store,
-		hub:    hub,
-		limite: nuovoLimitatore(1000, time.Second), // tetto ai messaggi MQTT accettati
+		store:      store,
+		hub:        hub,
+		limite:     nuovoLimitatore(1000, time.Second), // tetto ai messaggi MQTT accettati
+		allowlist:  allow,
+		ammissione: nuovaAmmissione(store, hub),
 	}
 }
 
@@ -147,7 +150,7 @@ func (g *GestoreMQTT) connetti(brokerRaw, topic string) (StatoMQTT, error) {
 	}
 	// Valida gli indirizzi risolti e "pinna" l'IP: evita SSRF verso indirizzi
 	// riservati e impedisce che il DNS cambi destinazione dopo il controllo.
-	brokerPinnato, brokerOriginale, err := pinBrokerURL(brokerURL)
+	brokerPinnato, brokerOriginale, err := pinBrokerURL(brokerURL, g.allowlist)
 	if err != nil {
 		return g.Stato(), err
 	}
@@ -287,51 +290,17 @@ func (g *GestoreMQTT) Autoconnetti() {
 	}()
 }
 
-type campioneEvento struct {
-	ID           int64           `json:"id"`
-	Topic        string          `json:"topic"`
-	Osservatorio string          `json:"osservatorio"`
-	Sensore      string          `json:"sensore"`
-	Payload      json.RawMessage `json:"payload"`
-}
-
 func (g *GestoreMQTT) onMessage(_ mqtt.Client, msg mqtt.Message) {
 	if !g.limite.consenti("mqtt") {
 		return
 	}
-	raw := msg.Payload()
-	timestamp, osservatorio, sensore, ok := validoMessaggioMQTT(raw, msg.Topic())
+	campione, ok := g.ammissione.CampioneDaMQTT(msg.Payload(), msg.Topic())
 	if !ok {
 		return
 	}
-	topic := msg.Topic()
-	var meta struct {
-		ClientID string `json:"client_id"`
-	}
-	_ = json.Unmarshal(raw, &meta)
-	campione := Campione{
-		Timestamp:    timestamp,
-		Topic:        topic,
-		Osservatorio: osservatorio,
-		Sensore:      sensore,
-		ClientID:     meta.ClientID,
-		Payload:      json.RawMessage(append([]byte(nil), raw...)),
-	}
-	id, err := g.store.inserisciCampione(campione)
-	if err != nil {
+	if _, err := g.ammissione.Salva(campione); err != nil {
 		log.Printf("MQTT: salvataggio campione fallito: %v", err)
-		return
 	}
-	g.hub.Broadcast("sample", map[string]any{
-		"type": "sample",
-		"sample": campioneEvento{
-			ID:           id,
-			Topic:        topic,
-			Osservatorio: osservatorio,
-			Sensore:      sensore,
-			Payload:      campione.Payload,
-		},
-	})
 }
 
 func eventoStato(stato StatoMQTT) map[string]any {

@@ -12,7 +12,7 @@ const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
 
-const sorgente = fs.readFileSync(path.join(__dirname, '..', 'src', 'sensore.js'), 'utf8');
+const sorgente = fs.readFileSync(path.join(__dirname, '..', 'web', 'src', 'sensore.js'), 'utf8');
 
 const sandbox = {
   console,
@@ -20,7 +20,12 @@ const sandbox = {
   sensoreList: { innerHTML: '', querySelector: () => null },
   osservatorioSelect: { value: 'mimosa' },
   sensoriSuggeriti: () => [],
-  sensoreScelto: () => '',
+  selezione: {
+    osservatorio: () => 'mimosa',
+    sensore: () => '+',
+    sensoreScelto: () => '',
+    impostaSensore: () => {}
+  },
   sensoreCombo: null,
   sensoreAperto: false,
   sensoreIndiceAttivo: -1
@@ -39,13 +44,15 @@ if (sensoreList.innerHTML.indexOf('<img') !== -1) {
 // Verifica diretta anche dell'helper usato dal ramo "esistente".
 assert.strictEqual(sandbox.sfuggiSensore('<img src=x onerror=1>'), '&lt;img src=x onerror=1&gt;');
 
-// L'export non deve più marcare i record con una GET: dopo i download il
-// frontend chiama la POST /api/export/mark.
-const exportSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'export.js'), 'utf8');
+// L'export usa una sessione lato server: il download porta il token e la
+// marcatura avviene con una POST esplicita, senza timer di stato nel browser.
+const exportSrc = fs.readFileSync(path.join(__dirname, '..', 'web', 'src', 'export.js'), 'utf8');
 const chiamate = [];
 const sandboxExport = {
-  currentOsservatorio: 'mimosa',
-  currentSensore: 's1',
+  selezione: {
+    osservatorio: () => 'mimosa',
+    sensore: () => 's1'
+  },
   $: id => ({ checked: id === 'fmtCSV' }),
   document: {
     createElement: () => ({
@@ -57,6 +64,9 @@ const sandboxExport = {
   },
   apiRichiesta: (percorso, metodo, body) => {
     chiamate.push([percorso, metodo, body]);
+    if (percorso === '/api/export/session') {
+      return Promise.resolve({ token: 'tok-42', max_id: 42 });
+    }
     return Promise.resolve({ ok: true });
   },
   aggiornaStatistiche: () => Promise.resolve(),
@@ -68,14 +78,17 @@ const sandboxExport = {
 
 (async () => {
   vm.runInNewContext(exportSrc + '\nesportaSelezionati();', sandboxExport, { filename: 'export.js' });
-  await Promise.resolve();
-  await Promise.resolve();
-  const mark = chiamate.find(c => c[0] === '/api/export/mark');
-  assert.ok(mark, 'la POST /api/export/mark deve essere chiamata');
-  assert.strictEqual(mark[1], 'POST');
-  assert.strictEqual(mark[2].osservatorio, 'mimosa');
-  assert.strictEqual(mark[2].sensore, 's1');
-  assert.ok(chiamate.some(c => c[0] === 'download' && String(c[1]).indexOf('format=csv') !== -1));
+  await new Promise(resolve => setImmediate(resolve));
+  const sessione = chiamate.find(c => c[0] === '/api/export/session');
+  assert.ok(sessione, 'la POST /api/export/session deve essere chiamata');
+  assert.strictEqual(sessione[1], 'POST');
+  assert.strictEqual(sessione[2].osservatorio, 'mimosa');
+  assert.strictEqual(sessione[2].sensore, 's1');
+  const commit = chiamate.find(c => c[0] === '/api/export/commit');
+  assert.ok(commit, 'la POST /api/export/commit deve essere chiamata');
+  assert.strictEqual(commit[1], 'POST');
+  assert.strictEqual(commit[2].token, 'tok-42');
+  assert.ok(chiamate.some(c => c[0] === 'download' && String(c[1]).indexOf('format=csv') !== -1 && String(c[1]).indexOf('token=tok-42') !== -1));
   console.log('OK: verifiche di sicurezza frontend superate');
 })().catch(err => {
   console.error(err);

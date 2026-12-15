@@ -25,8 +25,6 @@ let ultimoArrivoDati = 0;
 let allData = [];
 let isConnecting = false;
 let mqttConnesso = false;
-let currentSensore = ALL;
-let currentOsservatorio = DEFAULT_OSSERVATORIO;
 let currentSubTopic = null;
 let eventiSSE = null;
 let ultimoIdCampione = 0;
@@ -89,20 +87,6 @@ function etichettaSorgenteGPS(hwPos) {
   return 'sorgente n/d';
 }
 
-// ---- Topic helpers ----
-// Sensore scelto nella casella di ricerca (stringa vuota = nessuna scelta).
-function sensoreScelto() {
-  return sensoreInput && sensoreInput.value ? sensoreInput.value.trim() : '';
-}
-
-// Topic MQTT della selezione corrente. Senza un sensore specifico si usa il
-// wildcard "+" (il formato del topic resta sempre {osservatorio}/{sensore}/data).
-function getSubscribeTopic() {
-  var sensore = sensoreScelto();
-  if (!sensore) sensore = (currentSensore && currentSensore !== ALL) ? currentSensore : ALL;
-  return osservatorioSelect.value + '/' + sensore + '/data';
-}
-
 // Aggiunge un'opzione al select se non è già presente (utile quando il server
 // è connesso a un osservatorio/sensore non ancora salvati nel browser).
 function assicuraOpzione(select, nome) {
@@ -114,14 +98,6 @@ function assicuraOpzione(select, nome) {
   opt.value = nome;
   opt.textContent = nome;
   select.appendChild(opt);
-}
-
-// Dati che rientrano nella selezione corrente (osservatorio + sensore)
-function datiFiltrati() {
-  return allData.filter(function(d) {
-    return d.osservatorio === currentOsservatorio &&
-      (currentSensore === ALL || !currentSensore || d.sensore === currentSensore);
-  });
 }
 
 // Precedenza delle sorgenti per temperatura e umidità: il valore "virtual"

@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"encoding/base64"
@@ -134,7 +134,7 @@ func TestPinBrokerURL(t *testing.T) {
 		{"tcp://[fe80::1]:1883", false, ""},
 	}
 	for _, c := range casi {
-		pinnato, _, err := pinBrokerURL(c.in)
+		pinnato, _, err := pinBrokerURL(c.in, nil)
 		if (err == nil) != c.ok {
 			t.Errorf("pinBrokerURL(%q) err=%v, atteso ok=%v", c.in, err, c.ok)
 			continue
@@ -145,12 +145,11 @@ func TestPinBrokerURL(t *testing.T) {
 	}
 
 	// Allowlist esplicita: un host fuori elenco viene rifiutato.
-	impostaAllowlistBroker("10.0.0.0/8,example.org")
-	defer impostaAllowlistBroker("")
-	if _, _, err := pinBrokerURL("tcp://127.0.0.1:1883"); err == nil {
+	allow := nuovaAllowlistBroker("10.0.0.0/8,example.org")
+	if _, _, err := pinBrokerURL("tcp://127.0.0.1:1883", allow); err == nil {
 		t.Fatal("broker fuori allowlist deve essere rifiutato")
 	}
-	if _, _, err := pinBrokerURL("tcp://10.1.2.3:1883"); err != nil {
+	if _, _, err := pinBrokerURL("tcp://10.1.2.3:1883", allow); err != nil {
 		t.Fatalf("broker in allowlist rifiutato: %v", err)
 	}
 }
@@ -175,8 +174,9 @@ func TestValidoMessaggioMQTT(t *testing.T) {
 		{"topic senza livelli", `{"timestamp":1}`, "mimosa", false},
 		{"payload gigante", `{"timestamp":1,"x":"` + strings.Repeat("A", maxPayloadMQTT) + `"}`, "mimosa/s1/data", false},
 	}
+	ammissione := nuovaAmmissione(nil, nil)
 	for _, c := range casi {
-		_, _, _, ok := validoMessaggioMQTT([]byte(c.raw), c.topic)
+		_, ok := ammissione.CampioneDaMQTT([]byte(c.raw), c.topic)
 		if ok != c.ok {
 			t.Errorf("%s: ok=%v, atteso %v", c.nome, ok, c.ok)
 		}
@@ -228,8 +228,8 @@ func nuovaAPIProva(t *testing.T) (*API, *Store) {
 	}
 	t.Cleanup(func() { store.chiudi() })
 	hub := nuovoHub(nil)
-	gestore := nuovoGestoreMQTT(store, hub)
-	return &API{store: store, mqtt: gestore, hub: hub}, store
+	gestore := nuovoGestoreMQTT(store, hub, nil)
+	return nuovaAPI(store, gestore, hub), store
 }
 
 func TestImportLimiti(t *testing.T) {
@@ -329,8 +329,26 @@ func TestExportSenzaEffettiCollaterali(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/export?format=json&osservatorio=mimosa&sensore=s1", nil)
+	// La sessione cattura lo snapshot dei record presenti in questo momento.
+	req := httptest.NewRequest(http.MethodPost, "/api/export/session",
+		strings.NewReader(`{"osservatorio":"mimosa","sensore":"s1"}`))
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
+	api.handleExportSession(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("session: %d (%s)", rec.Code, rec.Body.String())
+	}
+	var sessione map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &sessione); err != nil {
+		t.Fatal(err)
+	}
+	token, _ := sessione["token"].(string)
+	if token == "" {
+		t.Fatalf("token mancante: %s", rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/export?format=json&token="+token, nil)
+	rec = httptest.NewRecorder()
 	api.handleExport(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("export: %d (%s)", rec.Code, rec.Body.String())
@@ -340,17 +358,37 @@ func TestExportSenzaEffettiCollaterali(t *testing.T) {
 		t.Fatalf("GET export ha modificato lo stato: esportati=%d", stats.Esportati)
 	}
 
-	req = httptest.NewRequest(http.MethodPost, "/api/export/mark",
-		strings.NewReader(`{"osservatorio":"mimosa","sensore":"s1"}`))
+	// Un campione arrivato dopo l'apertura della sessione non deve risultare
+	// esportato anche se la sessione viene conclusa dopo.
+	if _, err := store.inserisciCampione(Campione{
+		Timestamp:    2,
+		Topic:        "mimosa/s1/data",
+		Osservatorio: "mimosa",
+		Sensore:      "s1",
+		Payload:      json.RawMessage(`{"timestamp":2,"pms":{"pm1":2}}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/export/commit",
+		strings.NewReader(`{"token":"`+token+`"}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec = httptest.NewRecorder()
-	api.handleExportMark(rec, req)
+	api.handleExportCommit(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("mark: %d (%s)", rec.Code, rec.Body.String())
+		t.Fatalf("commit: %d (%s)", rec.Code, rec.Body.String())
 	}
 	stats, _ = store.statistiche("mimosa", "s1")
 	if stats.Esportati != 1 {
-		t.Fatalf("dopo mark esportati=%d, atteso 1", stats.Esportati)
+		t.Fatalf("dopo commit esportati=%d, atteso 1", stats.Esportati)
+	}
+
+	// Il token resta valido dopo il commit per completare download gia avviati.
+	req = httptest.NewRequest(http.MethodGet, "/api/export?format=json&token="+token, nil)
+	rec = httptest.NewRecorder()
+	api.handleExport(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("export dopo commit: %d (%s)", rec.Code, rec.Body.String())
 	}
 }
 

@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="res/LogoMarconi.png" alt="MIMOSA" height="80">
+  <img src="web/res/LogoMarconi.png" alt="MIMOSA" height="80">
   <br><br>
   <h1>MIMOSA</h1>
   <p><strong>Misuriamo Insieme l'atMOSferA</strong></p>
@@ -26,7 +26,7 @@
 
 ## Anteprima
 
-<img src="res/screenshot.png" alt="Screenshot della dashboard MIMOSA" width="100%">
+<img src="web/res/screenshot.png" alt="Screenshot della dashboard MIMOSA" width="100%">
 
 ---
 
@@ -307,13 +307,13 @@ riga evidenziata in tabella):
 
 Serve **Go 1.26+**. L'archivio usa SQLite in **puro Go**
 (`modernc.org/sqlite`): non serve CGO e il cross-compile con `CGO_ENABLED=0`
-funziona come prima. Chart.js e MapLibre sono inclusi in `src/vendor/` e
+funziona come prima. Chart.js e MapLibre sono inclusi in `web/src/vendor/` e
 vengono incorporati nel binario: la dashboard non dipende più da CDN.
 
 ```bash
 git clone https://github.com/Paolo-Comper/mimosa-dashboard.git
 cd mimosa-dashboard
-go build -o mimosa .
+go build -o mimosa ./cmd/mimosa
 ./mimosa
 ```
 
@@ -321,8 +321,8 @@ Per creare i binari delle release (Linux e Windows):
 
 ```bash
 mkdir -p dist
-CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/mimosa-linux-amd64 .
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/mimosa-windows-amd64.exe .
+CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/mimosa-linux-amd64 ./cmd/mimosa
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/mimosa-windows-amd64.exe ./cmd/mimosa
 ```
 
 Test della logica:

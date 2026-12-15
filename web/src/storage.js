@@ -106,10 +106,7 @@ function migraVecchiDati() {
 
 // Carica gli ultimi campioni della selezione corrente (per grafici/tabella).
 function caricaStorico() {
-  var q = '?limit=200' +
-    '&osservatorio=' + encodeURIComponent(currentOsservatorio || '') +
-    '&sensore=' + encodeURIComponent(currentSensore || '');
-  return apiGet('/api/samples' + q).then(function (res) {
+  return apiGet('/api/samples' + selezione.query('limit=200')).then(function (res) {
     allData = (res || []).map(recordDaSample).filter(function (d) { return d && d.timestamp != null; });
     ultimoIdCampione = allData.length ? (allData[allData.length - 1].id || 0) : 0;
 
@@ -127,9 +124,7 @@ function caricaStorico() {
 
 // Aggiorna i contatori mostrati nella barra di stato.
 function aggiornaStatistiche() {
-  var q = '?osservatorio=' + encodeURIComponent(currentOsservatorio || '') +
-    '&sensore=' + encodeURIComponent(currentSensore || '');
-  return apiGet('/api/stats' + q).then(function (st) {
+  return apiGet('/api/stats' + selezione.query()).then(function (st) {
     totaleCampioni = st.totale || 0;
     esportatiCampioni = st.esportati || 0;
     dimensioneDB = st.dimensione || 0;
@@ -179,7 +174,7 @@ function saveOsservatori(list) { saveList(STORAGE_OSSERVATORI_KEY, list); }
 var sensoriArchivio = [];
 
 function caricaSensoriArchivio() {
-  var oss = osservatorioSelect && osservatorioSelect.value ? osservatorioSelect.value : '';
+  var oss = selezione.osservatorio() || '';
   return apiGet('/api/sensori?osservatorio=' + encodeURIComponent(oss))
     .then(function (lista) {
       sensoriArchivio = Array.isArray(lista) ? lista : [];
@@ -195,7 +190,7 @@ function caricaSensoriArchivio() {
 // Aggiunge al volo un sensore appena visto arrivare dall'osservatorio corrente,
 // così compare subito tra i suggerimenti senza aspettare un nuovo fetch.
 function notaSensoreArchivio(osservatorio, sensore) {
-  if (!sensore || osservatorio !== osservatorioSelect.value) return;
+  if (!sensore || osservatorio !== selezione.osservatorio()) return;
   if (sensoriArchivio.indexOf(sensore) === -1) {
     sensoriArchivio.push(sensore);
     sensoriArchivio.sort(function (a, b) { return a.localeCompare(b); });

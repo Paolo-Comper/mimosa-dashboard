@@ -80,7 +80,7 @@ const sandbox = {
   payloadNuovo: JSON.stringify(payloadNuovo)
 };
 
-const sorgenti = ['src/state.js', 'src/storage.js', 'src/mqtt.js'].map(leggi).join('\n');
+const sorgenti = ['web/src/state.js', 'web/src/selezione.js', 'web/src/storage.js', 'web/src/mqtt.js'].map(leggi).join('\n');
 
 const verifiche = `
 // --- formattazione data/ora: ora c'è anche l'anno ---
@@ -139,12 +139,13 @@ assert.strictEqual(pos.source, 'network');
 assert.strictEqual(pos.accuracy, 100000);
 
 allData = [recVecchio, recNuovo];
-currentOsservatorio = '/uniurb/aserpieri/test/marconi0';
-currentSensore = 'esp32-d0ac78';
-assert.strictEqual(datiFiltrati().length, 2);
-assert.strictEqual(appartieneAllaSelezione(recNuovo), true);
-currentSensore = 'altro-sensore';
-assert.strictEqual(datiFiltrati().length, 0);
+selezione.imposta('/uniurb/aserpieri/test/marconi0', 'esp32-d0ac78');
+assert.strictEqual(selezione.filtra(allData).length, 2);
+assert.strictEqual(selezione.appartiene(recNuovo), true);
+assert.strictEqual(selezione.topic(), '/uniurb/aserpieri/test/marconi0/esp32-d0ac78/data');
+assert.strictEqual(selezione.query(), '?osservatorio=%2Funiurb%2Faserpieri%2Ftest%2Fmarconi0&sensore=esp32-d0ac78');
+selezione.impostaSensore('altro-sensore');
+assert.strictEqual(selezione.filtra(allData).length, 0);
 
 // GPS_HW_POS 0 -> GPS a bordo; null -> nessun colore
 const conFlag = flag => {

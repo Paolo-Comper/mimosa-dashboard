@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"bufio"
@@ -345,8 +345,8 @@ func TestAPIStatusVersioneECSamplesReceivedAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	hub := nuovoHub(nil)
-	gestore := nuovoGestoreMQTT(store, hub)
-	api := &API{store: store, mqtt: gestore, hub: hub}
+	gestore := nuovoGestoreMQTT(store, hub, nil)
+	api := nuovaAPI(store, gestore, hub)
 
 	rec := httptest.NewRecorder()
 	api.handleStatus(rec, httptest.NewRequest(http.MethodGet, "/api/status", nil))

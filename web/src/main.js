@@ -45,7 +45,7 @@ function bindEventi() {
   connectBtn.addEventListener('click', connectMQTT);
 
   osservatorioSelect.addEventListener('change', function () {
-    currentOsservatorio = osservatorioSelect.value;
+    selezione.impostaOsservatorio(osservatorioSelect.value);
     // Aggiorna i suggerimenti per il nuovo osservatorio; se il sensore scelto
     // non esiste più, aggiornaSensoriElenco() azzera la scelta.
     aggiornaSensoriElenco().then(function () {
@@ -108,6 +108,7 @@ function bindEventi() {
 // ---- Init asincrona: config locale, migrazione, stato server, storico ----
 function inizializzaApp() {
   populateOsservatorioSelect();
+  selezione.impostaOsservatorio(osservatorioSelect.value);
 
   var savedBroker = loadBroker();
   if (savedBroker) brokerInput.value = savedBroker;
@@ -115,10 +116,10 @@ function inizializzaApp() {
   return migraVecchiDati()
     .then(inizializzaStatoMQTT)
     .then(function () {
-      if (!currentOsservatorio) currentOsservatorio = osservatorioSelect.value;
-      if (!currentSensore) currentSensore = sensoreScelto() || ALL;
-      impostaSensoreUI(currentSensore === ALL ? '' : currentSensore);
-      currentTopic.textContent = getSubscribeTopic();
+      if (!selezione.sensore()) selezione.impostaSensore(selezione.sensoreScelto() || ALL);
+      var sensore = selezione.sensore();
+      impostaSensoreUI(sensore === ALL ? '' : sensore);
+      currentTopic.textContent = selezione.topic();
       return caricaSensoriArchivio();
     })
     .then(function () {

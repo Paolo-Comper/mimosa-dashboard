@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"bufio"
@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -24,6 +23,8 @@ type eventoSSE struct {
 	nome string
 	dati []byte
 }
+
+const maxClientiSSE = 128
 
 type Hub struct {
 	mu            sync.Mutex
@@ -119,9 +120,21 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // ── API HTTP ───────────────────────────────────────────────────────────────
 
 type API struct {
-	store *Store
-	mqtt  *GestoreMQTT
-	hub   *Hub
+	store      *Store
+	mqtt       *GestoreMQTT
+	hub        *Hub
+	ammissione *Ammissione
+	export     *GestoreExport
+}
+
+func nuovaAPI(store *Store, mqtt *GestoreMQTT, hub *Hub) *API {
+	return &API{
+		store:      store,
+		mqtt:       mqtt,
+		hub:        hub,
+		ammissione: nuovaAmmissione(store, hub),
+		export:     nuovoGestoreExport(store),
+	}
 }
 
 func registraAPI(mux *http.ServeMux, api *API) {
@@ -130,8 +143,9 @@ func registraAPI(mux *http.ServeMux, api *API) {
 	mux.HandleFunc("GET /api/sensori", api.handleSensori)
 	mux.HandleFunc("GET /api/samples", api.handleSamples)
 	mux.HandleFunc("GET /api/export", api.handleExport)
+	mux.HandleFunc("POST /api/export/session", api.handleExportSession)
+	mux.HandleFunc("POST /api/export/commit", api.handleExportCommit)
 	mux.HandleFunc("GET /api/stream", api.hub.ServeHTTP)
-	mux.HandleFunc("POST /api/export/mark", api.handleExportMark)
 	mux.HandleFunc("POST /api/mqtt/connect", api.handleConnect)
 	mux.HandleFunc("POST /api/mqtt/disconnect", api.handleDisconnect)
 	mux.HandleFunc("DELETE /api/samples", api.handleDeleteSamples)
@@ -152,9 +166,8 @@ func erroreJSON(w http.ResponseWriter, codice int, err error) {
 func leggiBodyJSON(w http.ResponseWriter, r *http.Request, maxByte int64, dst any) error {
 	// Richiede application/json: impedisce le richieste CSRF "semplici" che
 	// usano text/plain o form-urlencoded per raggiungere le API locali.
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
-		return fmt.Errorf("Content-Type richiesto: application/json")
+	if err := richiediJSONContentType(r); err != nil {
+		return err
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxByte)
 	return json.NewDecoder(r.Body).Decode(dst)
@@ -291,54 +304,13 @@ func (a *API) handleImport(w http.ResponseWriter, r *http.Request) {
 			fmt.Errorf("troppi record: massimo %d per importazione", maxImportRecords))
 		return
 	}
-	var campioni []Campione
+	campioni := make([]Campione, 0, len(body.Records))
 	for _, raw := range body.Records {
-		if len(raw) > maxPayloadMQTT {
-			continue // payload singolo troppo grande
+		if campione, ok := a.ammissione.CampioneDaImport(raw); ok {
+			campioni = append(campioni, campione)
 		}
-		var meta struct {
-			Timestamp    *float64 `json:"timestamp"`
-			Topic        string   `json:"topic"`
-			Osservatorio string   `json:"osservatorio"`
-			Sensore      string   `json:"sensore"`
-			ClientID     string   `json:"client_id"`
-		}
-		if err := json.Unmarshal(raw, &meta); err != nil || meta.Timestamp == nil {
-			continue
-		}
-		if _, ok := validoPayloadGrezzo(raw); !ok {
-			continue
-		}
-		osservatorio, sensore := meta.Osservatorio, meta.Sensore
-		topic := meta.Topic
-		if osservatorio == "" || sensore == "" {
-			if o, s, ok := parseTopicMQTT(topic); ok {
-				if osservatorio == "" {
-					osservatorio = o
-				}
-				if sensore == "" {
-					sensore = s
-				}
-			}
-		}
-		if !validoNomeMQTT(osservatorio) || !validoNomeMQTT(sensore) {
-			continue
-		}
-		if topic == "" {
-			topic = osservatorio + "/" + sensore + "/data"
-		} else if len(topic) > maxTopicMQTT || !testoSenzaControlli(topic) {
-			continue
-		}
-		campioni = append(campioni, Campione{
-			Timestamp:    *meta.Timestamp,
-			Topic:        topic,
-			Osservatorio: osservatorio,
-			Sensore:      sensore,
-			ClientID:     meta.ClientID,
-			Payload:      raw,
-		})
 	}
-	n, err := a.store.importaCampioni(campioni)
+	n, err := a.ammissione.SalvaLotto(campioni)
 	if err != nil {
 		erroreJSON(w, http.StatusInternalServerError, err)
 		return
@@ -348,10 +320,29 @@ func (a *API) handleImport(w http.ResponseWriter, r *http.Request) {
 
 // ── Export CSV/JSON in streaming ───────────────────────────────────────────
 
+// handleExportSession crea lo snapshot lato server e restituisce il token.
+func (a *API) handleExportSession(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Osservatorio string `json:"osservatorio"`
+		Sensore      string `json:"sensore"`
+	}
+	if err := leggiBodyJSON(w, r, 64<<10, &req); err != nil {
+		erroreJSON(w, http.StatusBadRequest, err)
+		return
+	}
+	sessione, err := a.export.NuovaSessione(req.Osservatorio, req.Sensore)
+	if err != nil {
+		erroreJSON(w, http.StatusInternalServerError, err)
+		return
+	}
+	scriviJSON(w, http.StatusOK, map[string]any{
+		"token":  sessione.Token,
+		"max_id": sessione.MaxID,
+	})
+}
+
 func (a *API) handleExport(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	osservatorio := q.Get("osservatorio")
-	sensore := q.Get("sensore")
 	formato := strings.ToLower(q.Get("format"))
 	if formato == "" {
 		formato = "csv"
@@ -360,11 +351,12 @@ func (a *API) handleExport(w http.ResponseWriter, r *http.Request) {
 		erroreJSON(w, http.StatusBadRequest, fmt.Errorf("formato non supportato: %s", formato))
 		return
 	}
-	maxID, err := a.store.massimoID()
-	if err != nil {
-		erroreJSON(w, http.StatusInternalServerError, err)
+	sessione, ok := a.export.Sessione(q.Get("token"))
+	if !ok {
+		erroreJSON(w, http.StatusNotFound, erroreSessioneExport(q.Get("token")))
 		return
 	}
+	osservatorio, sensore, maxID := sessione.Osservatorio, sessione.Sensore, sessione.MaxID
 	nome := nomeFileExport(osservatorio, sensore, formato)
 
 	switch formato {
@@ -376,7 +368,7 @@ func (a *API) handleExport(w http.ResponseWriter, r *http.Request) {
 			log.Printf("export CSV: %v", err)
 			return
 		}
-		err = a.store.iteraPerExport(osservatorio, sensore, maxID, func(c Campione) error {
+		err := a.store.iteraPerExport(osservatorio, sensore, maxID, func(c Campione) error {
 			riga, err := rigaCSV(c)
 			if err != nil {
 				return nil // payload non valido: salta la riga
@@ -399,7 +391,7 @@ func (a *API) handleExport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		primo := true
-		err = a.store.iteraPerExport(osservatorio, sensore, maxID, func(c Campione) error {
+		err := a.store.iteraPerExport(osservatorio, sensore, maxID, func(c Campione) error {
 			rec, err := recordJSON(c)
 			if err != nil {
 				return nil
@@ -426,25 +418,23 @@ func (a *API) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleExportMark marca come esportati i record fino al massimo ID corrente.
-// È una POST separata: la GET /api/export resta senza effetti collaterali e
-// non può essere usata per modificare lo stato tramite un semplice link.
-func (a *API) handleExportMark(w http.ResponseWriter, r *http.Request) {
+// handleExportCommit marca come esportati i record dello snapshot della
+// sessione. La POST esplicita tiene la GET di export senza effetti collaterali.
+func (a *API) handleExportCommit(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Osservatorio string `json:"osservatorio"`
-		Sensore      string `json:"sensore"`
+		Token string `json:"token"`
 	}
 	if err := leggiBodyJSON(w, r, 64<<10, &req); err != nil {
 		erroreJSON(w, http.StatusBadRequest, err)
 		return
 	}
-	maxID, err := a.store.massimoID()
+	_, ok, err := a.export.Concludi(req.Token)
 	if err != nil {
 		erroreJSON(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := a.store.segnaEsportati(req.Osservatorio, req.Sensore, maxID); err != nil {
-		erroreJSON(w, http.StatusInternalServerError, err)
+	if !ok {
+		erroreJSON(w, http.StatusNotFound, erroreSessioneExport(req.Token))
 		return
 	}
 	a.hub.Broadcast("status", eventoStato(a.mqtt.Stato()))
